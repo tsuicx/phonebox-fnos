@@ -4,5 +4,6 @@
         "run-as": "package"
     },
     "username": "phonebox",
-    "groupname": "phonebox"
+    "groupname": "phonebox",
+    "join-groups": ["docker"]
 }

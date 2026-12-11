@@ -54,11 +54,23 @@ USB 直连不使用：那需要 `adb` 和设备节点，NAS 上没有意义。
 
 ## 在 NAS 上能用什么
 
-能用：CPU / 内存 / 磁盘 / 网络 / 进程、ping、天气、日历、电台、MQTT、Home Assistant、Webhook、规则、自定义 HTML、面板编辑器。
+能用：CPU / 内存 / 磁盘 / 网络 / 进程、ping、天气、日历、电台、MQTT、Home Assistant、Webhook、规则、自定义 HTML、面板编辑器、**Docker 容器**（列表 / 状态 / CPU 内存，可选启停；需要飞牛装了 Docker 应用）。
 
 用不了（依赖桌面会话或 PC 上的工具）：现在播放 / 音量 / 按键 / 触控板 / OBS、GitHub 控件（缺 `gh`）、Claude Code / Codex 会话与配额、Steam、Discord。有些控件会显示为空，属于预期。
 
 自更新已关闭（`updates.auto=false`）：升级走应用中心重装新版本 fpk，设置和配对都在数据目录里，不会丢。
+
+### Docker 控件报 `permission denied ... docker.sock`
+
+`/var/run/docker.sock` 是 `root:docker` 0660，而应用以专用用户 `phonebox` 运行，默认不在 `docker` 组里，`docker ps` 就连不上守护进程。包里的 `config/privilege` 已经声明了 `"join-groups": ["docker"]`，飞牛在安装时会把 `phonebox` 加进该组，新装的包应该开箱可用。
+
+已经装过旧包的 NAS 需要装带这一项的版本（同版本号会被拒：先卸载，或 `PHONEBOX_VERSION=0.11.2` 抬版本）。不想重装也可以手动补一次，然后应用中心 **停止 → 启动**：
+
+```sh
+sudo usermod -aG docker phonebox
+```
+
+`phonebox` 是飞牛为这个应用建的包用户，不需要也不该给它登录 shell。装完还报错的话看 `@appdata/phonebox/phonebox.log` 里的 `warning: ... not in the docker group` 那行，确认 `id -nG phonebox` 里有 `docker`。
 
 ## 数据与卸载
 
@@ -93,3 +105,5 @@ PHONEBOX_VERSION=0.11.1 ./build.sh   # 指定包版本（默认取 PhoneBox.Agen
 2. 不要为了「方便」把 8765 暴露出去，也不要把反代密码写进书签共享给别人。
 
 应用以 `run-as: package` 的专用用户 `phonebox` 运行（不是 root），命令控件也以这个用户执行。
+
+唯一的例外是 `join-groups: ["docker"]`：`docker` 组等于 root 等价权限（能在宿主上起 `--privileged` 容器、挂 `/`），这是 Docker 控件必须付的代价，也让「不以 root 运行」的隔离在这里打了折扣。设置页本来就能配命令控件，所以整体威胁模型没有变差；如果不想要这个权限，把 `config/privilege` 里的 `join-groups` 删掉重新打包即可，Docker 控件会显示 `permission denied`，其他功能不受影响。

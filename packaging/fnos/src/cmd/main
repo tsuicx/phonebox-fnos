@@ -48,6 +48,18 @@ rotate_log() {
   fi
 }
 
+# The Docker widget shells out to `docker ps`, which talks to /var/run/docker.sock. That socket is root:docker 0660,
+# so the app user has to be in the docker group: config/privilege declares join-groups: ["docker"] and the fnOS
+# runtime adds the user at install time (a rebuild/reinstall is needed for existing installs). The app user cannot
+# grant that itself, so the only useful thing left here is saying so in the log instead of letting `permission denied
+# while trying to connect to the Docker daemon socket` be the whole story.
+docker_hint() {
+  local sock=/var/run/docker.sock user="${TRIM_USERNAME:-$(id -un)}"
+  [ -S "$sock" ] || return 0
+  id -nG "$user" 2>/dev/null | tr ' ' '\n' | grep -qx docker && return 0
+  log_msg "warning: $user is not in the docker group; the Docker widget will show 'permission denied' until the package is reinstalled (config/privilege join-groups) or, once, as root: usermod -aG docker $user"
+}
+
 ensure_password() {
   if [ ! -s "$PW_FILE" ]; then
     printf 'phonebox\n' >"$PW_FILE"
@@ -108,6 +120,7 @@ start)
   ensure_password
   ensure_config
   fix_owner
+  docker_hint
   start_agent
   # The settings server is up in a second or two; the proxy would answer 502 until then, which is fine.
   start_proxy
