@@ -39,6 +39,14 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
     private volatile PcSnapshot? _snap;
     // GPU sources, highest priority first: nvidia-smi, LibreHardwareMonitor, the OS (D3DKMT + counters / sysfs / ioreg)
     private volatile IReadOnlyList<GpuInfo>? _nvidia, _lhmGpus, _osGpus;
+
+    /// <summary>
+    /// nvidia-smi's path, resolved once. The agent's own PATH is not guaranteed: the fnOS package starts it from a shell
+    /// script that exports none, and <c>Process.Start("nvidia-smi")</c> then throws "No such file or directory" while the
+    /// same command works from a login shell — the card then showed from sysfs with no readings at all (#fnos).
+    /// </summary>
+    private static readonly string NvidiaSmiExe = AppPaths.ResolveTool("nvidia-smi");
+    private long _nvidiaWarnedAt = long.MinValue / 2; // the loop's own field: no lock needed
     private double? _cpuTemp;
     private double? _cpuPower; // package watts: LibreHardwareMonitor on Windows, RAPL on Linux; none on macOS
     private IReadOnlyList<CpuCoreReading>? _cpuCores;
@@ -159,11 +167,11 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
         {
             if (!Wanted())
             {
-                _nvidia = null;
+                _nvidia = NvidiaFromSysfs();
                 try { await Task.Delay(TimeSpan.FromSeconds(1), ct); } catch (OperationCanceledException) { return; }
                 continue;
             }
-            var pm = NvidiaDemand.ReadPm();
+            var pm = ReadPmSafe();
             var sleep = NvidiaDemand.SleepOf(pm);
             if (sleep == GpuSleep.Asleep)
             {
@@ -174,9 +182,17 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
             var letSleep = false;
             try
             {
-                var names = Gpus.ParseNvidiaNames(await RunAsync("nvidia-smi", "--query-gpu=index,name,driver_version --format=csv,noheader", ct));
+                var (text, err, code) = await RunNvidiaAsync(NvidiaSmiExe, "--query-gpu=index,name,driver_version --format=csv,noheader", ct);
+                var names = Gpus.ParseNvidiaNames(text);
+                // a card sysfs knows but nvidia-smi cannot name: no driver, or a tool that would not start. Said out loud
+                // once every ten minutes, since the loop retries and a quiet Debug line hid exactly this for a whole setup.
+                if (names.Count == 0 && pm.Count > 0 && Environment.TickCount64 - _nvidiaWarnedAt > 600_000)
+                {
+                    _nvidiaWarnedAt = Environment.TickCount64;
+                    log.LogWarning("nvidia-smi: no card read ({Exe}, exit {Code}): {Err}", NvidiaSmiExe, code, FirstLine(err, text));
+                }
                 if (!Wanted()) continue; // turned off, or nothing reads the GPU any more: the stream is not started
-                var psi = new ProcessStartInfo("nvidia-smi",
+                var psi = new ProcessStartInfo(NvidiaSmiExe,
                     "--query-gpu=index,utilization.gpu,temperature.gpu,power.draw,power.limit,memory.used,memory.total,fan.speed,clocks.gr,clocks.mem " +
                     "--format=csv,noheader,nounits -lms 1000")
                 { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd };
@@ -210,10 +226,71 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
                 if (!await FellAsleep(Wanted, ct) && Wanted()) idle.StayedAwake(Environment.TickCount64);
                 continue;
             }
-            _nvidia = null;
+            _nvidia = NvidiaFromSysfs();
             if (!Wanted()) continue; // stopped because nothing reads the GPU any more, not because nvidia-smi failed
             await Task.Delay(TimeSpan.FromSeconds(10), ct);
         }
+    }
+
+    /// <summary>
+    /// nvidia-smi once, with its exit code and error text. Unlike <see cref="RunAsync"/> this never throws for a tool that
+    /// will not start: the caller logs what came back instead of losing the reason in a Debug line.
+    /// </summary>
+    private static async Task<(string Out, string Err, int Code)> RunNvidiaAsync(string exe, string args, CancellationToken ct)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(exe, args)
+            {
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppPaths.NeutralCwd,
+            };
+            using var p = Process.Start(psi)!;
+            var output = p.StandardOutput.ReadToEndAsync(ct);
+            var error = p.StandardError.ReadToEndAsync(ct);
+            await p.WaitForExitAsync(ct);
+            return (await output, await error, p.ExitCode);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return ("", ex.Message, -1);
+        }
+    }
+
+    /// <summary>The first non-empty line of a tool's error, then its output: a whole nvidia-smi banner is no log line.</summary>
+    private static string FirstLine(string? err, string? output = null)
+    {
+        foreach (var text in new[] { err, output })
+            foreach (var line in (text ?? "").Split('\n'))
+                if (line.Trim() is { Length: > 0 } t) return t.Length > 200 ? t[..200] : t;
+        return "(no output)";
+    }
+
+    /// <summary>
+    /// The NVIDIA display controllers sysfs lists. An unreadable sysfs is no card — not an exception that would take the
+    /// whole loop down with it, leaving the panel on the last reading for as long as the agent runs.
+    /// </summary>
+    private static IReadOnlyList<NvidiaPm> ReadPmSafe()
+    {
+        try { return NvidiaDemand.ReadPm(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    /// <summary>
+    /// The NVIDIA cards sysfs lists, by name only: what the panel gets when nvidia-smi can't read them — no proprietary
+    /// driver installed (a NAS distribution, or a laptop whose kernel has none), no device nodes in a container, or the
+    /// switch in Settings turned off. Reading sysfs never wakes a GPU. Without one of these cards it is null, so the
+    /// panel keeps saying there is no second GPU.
+    /// </summary>
+    private static IReadOnlyList<GpuInfo>? NvidiaFromSysfs()
+    {
+        try
+        {
+            var cards = ReadPmSafe();
+            return cards.Count == 0 ? null : NvidiaDemand.Names(cards);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>
@@ -226,7 +303,7 @@ public sealed partial class SystemMonitor(ILogger<SystemMonitor> log, ConfigStor
         for (var i = 0; i < 60 && wanted(); i++)
         {
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
-            if (NvidiaDemand.SleepOf(NvidiaDemand.ReadPm()) != GpuSleep.Awake) return true;
+            if (NvidiaDemand.SleepOf(ReadPmSafe()) != GpuSleep.Awake) return true;
         }
         return false;
     }

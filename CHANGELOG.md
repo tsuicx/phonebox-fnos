@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Linux: a discrete NVIDIA GPU is no longer invisible (#fnos)**: on a NAS distribution, or any setup whose agent runs
+  without a `PATH`, the panel said **No second GPU** for a laptop's GeForce that `nvidia-smi` reads perfectly from a login
+  shell. The card is now listed from sysfs by its name (`pci.ids`) even when `nvidia-smi` cannot be read — 0 % load, no
+  live values — instead of being dropped, and `nvidia-smi` is started by its full path, so the readings come back where
+  they used to be empty. A card sysfs knows but `nvidia-smi` cannot name is logged once every ten minutes instead of a
+  Debug line nobody sees.
 - **Grok quota account (#1558, [thuysinh4u](https://github.com/thuysinh4u))**: when `~/.grok/auth.json` holds
   sign-ins of more than one account, the Grok card uses the one that expires last (SuperGrok sign-ins still come
   before legacy ones), the sign-in the Grok CLI refreshed most recently, instead of the first in the file, which could be an earlier account's and show its plan (such as
