@@ -1588,6 +1588,17 @@
       posts: [{ id: 'demo-1', title: 'Morning market notes', author: 'Demo user', time: '2026-01-01 09:20', reads: 36, comments: 2 }],
       updated: now(),
     });
+    if (path === '/api/wechatmp') return json({
+      state: 'ok', updated: now(), followers: 1234, newUsers: 3, cancelled: null, reads: 4738, shares: 24, unreadComments: 2,
+      articles: [
+        { title: 'Just published this morning', url: '', at: now() - 3600e3, read: null, like: null, recommend: null, share: null, shares: null, comments: null },
+        { title: 'Notes from a week of desk setup', url: '', at: now() - 7200e3, read: 482, like: 12, recommend: 3, share: 8, shares: 6, comments: 2, follows: 1, finishRate: 0.52, avgRead: 34 },
+        { title: 'What the battery data showed', url: '', at: now() - 86400e3, kind: 'image', read: 193, like: 5, recommend: 1, share: 2, shares: 2, comments: 1, follows: 0, finishRate: 0.61, avgRead: 41, newComments: 2 },
+        { title: 'One switch that blocked 32 crawlers', url: '', at: now() - 2 * 86400e3, read: 1264, like: 31, recommend: 9, share: 17, shares: 9, comments: 4, follows: 4, finishRate: 0.47, avgRead: 52 },
+        { title: 'The phone that sells 100 million fewer', url: '', at: now() - 3 * 86400e3, read: 738, like: 14, recommend: 2, share: 6, shares: 5, comments: 1, follows: 2, finishRate: 0.55, avgRead: 38 },
+        { title: 'A map of 3,100 counties, rendered in 7 hours', url: '', at: now() - 4 * 86400e3, read: 2051, like: 55, recommend: 12, share: 30, shares: 21, comments: 6, follows: 7, finishRate: 0.63, avgRead: 47 },
+      ],
+    });
     if (path === '/api/claude/hook') {
       // the extra accounts' settings.json files too, and with WSL watching on a running distro's, so the settings show
       // where Install would write

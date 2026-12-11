@@ -500,6 +500,175 @@ W.guba = {
   },
 };
 
+// WeChat Official Account: followers, yesterday's follows, and the latest articles with their reads, likes, "在看"
+// and comments. A personal account has no API for any of this, so the agent reads the signed-in MP backend and answers
+// /api/wechatmp; the session (cookie and token) stays on the computer, and the widget says so when it has expired.
+W.wechatmp = {
+  needs: ['tick'],
+  create(box, { o }) {
+    const mode = o.mode === 'articles' ? 'articles' : 'overview';
+    const limit = Math.max(1, Math.min(10, Number(o.count) || 5));
+    // On unless the widget's own settings switch it off: an older config that never carried the key keeps the lead.
+    const pin = o.pin !== false;
+    box.style.setProperty('--c', '#07c160');
+    const sub = h('span', 'w-sub', '');
+    const body = h('div');
+    body.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column;gap:4px;overflow:hidden';
+    box.append(h('div', 'w-title', (I18n?.tc('Official Account') ?? 'Official Account'), sub), body);
+    let drawn = false;
+    const say = (text) => { drawn = false; body.replaceChildren(h('div', 'empty', text)); };
+    say(t('w.loading'));
+    // Three minutes: the per-article numbers are the console's own near-real-time counters, so the poll, not the
+    // render, is what keeps them live (the agent refreshes on its own RefreshMinutes cadence).
+    const load = every(3 * 60_000, async () => {
+      let d;
+      try { d = await api('/wechatmp', 'GET', 12000); }
+      catch (_) { if (!drawn) say(t('w.offline')); return false; }
+      const when = d.updated ? new Date(d.updated).toLocaleTimeString(LOCALE, { hour: '2-digit', minute: '2-digit' }) : '';
+      if (d.state === 'unconfigured') {
+        sub.textContent = '';
+        say(I18n?.tc('Set up on the computer') ?? 'Set up on the computer');
+        return false;
+      }
+      const stale = d.state === 'expired' || d.state === 'error';
+      sub.textContent = stale ? (I18n?.tc('Sign in again') ?? 'Sign in again') : when;
+      const parts = [];
+      // A head count is a whole number: fmtNum keeps four significant digits for the small values prices live at, so
+      // it would print 0.000 followers.
+      const whole = (v) => Number(v || 0).toLocaleString(LOCALE, { maximumFractionDigits: 0 });
+      // A number the backend did not answer with is not zero: an em dash says "unknown" where a 0 would be read as a
+      // parse of the wrong field.
+      const unknown = (v) => v === null || v === undefined;
+      if (mode === 'overview') {
+        // One line: the follower count, a size above the rest, then yesterday's traffic — reads, shares, the
+        // follower gain. The stats groups are their own spans so a translation longer than the card can give them
+        // up in order (see the layout pass below); baseline alignment keeps the sizes on one text baseline.
+        const gained = unknown(d.newUsers) ? null : whole(d.newUsers);
+        const shares = h('span', null, ' · ' + (I18n?.tc('Shares') ?? 'Shares') + ' '
+          + (unknown(d.shares) ? '—' : whole(d.shares)));
+        shares.dataset.shares = '1';
+        // The console's own red dot: unread comments, shown only while there are some, and kept ahead of the
+        // fallback's give-ups because it is the one group that asks for attention.
+        const unread = (d.unreadComments ?? 0) > 0
+          ? h('span', null, ' · ' + (I18n?.tc('Unread comments') ?? 'Unread comments') + ' ' + whole(d.unreadComments))
+          : null;
+        const gain = gained === null ? null
+          : h('span', null, ' · ' + (I18n?.tc('Followers') ?? 'Followers') + ' +' + gained);
+        // The number alone, kept apart from the words so the fallback can drop them without touching it.
+        if (gain) gain.dataset.gain = '+' + gained;
+        const stats = h('span', 'wx-stats',
+          (I18n?.tc('Yesterday') ?? 'Yesterday') + ' · ' + (I18n?.tc('Reads') ?? 'Reads') + ' '
+            + (unknown(d.reads) ? '—' : whole(d.reads)),
+          ...(unread ? [unread] : []), shares, ...(gain ? [gain] : []));
+        const top = h('div', 'wx-top',
+          h('span', 'wx-top-num', d.followers > 0 ? whole(d.followers) : '—'),
+          h('span', 'wx-top-cap', I18n?.tc('Followers') ?? 'Followers'),
+          stats);
+        if (stale) top.style.opacity = '.5';
+        parts.push(top);
+      }
+      const list = h('div', 'wx-list');
+      // "Pin the most-read article", on unless the widget's settings switch it off — reads are what the card is
+      // scanned for. The hottest read then leads the list even when it is not the newest, and the rest keeps its
+      // newest-first order behind it. Pinning happens before the limit cuts, so a hit that sits deep in the publish
+      // list still surfaces; an article whose reads the console has not answered with (null, an article published
+      // today) can never take the lead, and with no counts at all the order stays.
+      const ranked = (d.articles || []).slice();
+      if (pin) {
+        // The lead is the highest-read article of the past week — reads age, so a month-old hit must not outrank
+        // this week's work. Ties keep the newer one; an article without counts never takes the lead.
+        const week = Date.now() - 7 * 86400e3;
+        let best = -1;
+        ranked.forEach((p, i) => {
+          if ((p.at || 0) >= week && (p.read || 0) > 0 && (best < 0 || (p.read || 0) > (ranked[best].read || 0))) best = i;
+        });
+        if (best > 0) {
+          ranked.unshift(ranked.splice(best, 1)[0]);
+          ranked[0].pinned = true;
+        }
+      }
+      const rows = ranked.slice(0, limit);
+      for (const p of rows) {
+        // Every row names its own kind in the title, 「文章」 or 「贴图」 — the console's item_show_type — because
+        // a picture post's title reads exactly like an article's; the pinned one says so ahead of its kind.
+        const kind = I18n?.tc(p.kind === 'image' ? 'Images' : 'Articles') ?? (p.kind === 'image' ? 'Images' : 'Articles');
+        const tag = (p.pinned ? (I18n?.tc('Pinned') ?? 'Pinned') + ' · ' : '') + kind;
+        const title = h('div', 'wx-row-title', '「' + tag + '」' + String(p.title || '').slice(0, 60));
+        const meta = h('div', 'wx-row-meta');
+        // The date always, the numbers only when the account's console reports them: a row of dashes on every row
+        // would be a wall of "unknown" where one date is what the row can honestly say. The agent sends null for a
+        // count no page answered with, and a real 0 where one did — a dash is unknown, a 0 is an answer.
+        const day = p.at ? new Date(p.at).toLocaleDateString(LOCALE, { month: '2-digit', day: '2-digit' }) : '';
+        const count = (v) => (v === null || v === undefined ? '—' : whole(v));
+        meta.append(h('span', null, day));
+        // Both share units the console answers with: times (share_pv) and, when the analysis list carried it, the
+        // people count — the same pair the home strip prints for the whole account.
+        const hasCounts = [p.read, p.like, p.recommend, p.share, p.shares, p.comments].some((v) => v !== null && v !== undefined);
+        // An article published today has no counts anywhere — the console produces one day's figures from the day
+        // after publication on, at noon — so the row says when the numbers arrive instead of looking broken.
+        if (!hasCounts && p.at && new Date(p.at).toDateString() === new Date().toDateString())
+          meta.append(h('span', 'wx-tomorrow', I18n?.tc('Data tomorrow') ?? 'Data tomorrow'));
+        // The article's own unread comments and replies, from the comment threads (real-time, today's articles
+        // included): the group goes right after the date, where the attention items survive the fallback.
+        if (p.newComments > 0)
+          meta.append(h('span', 'wx-new-comments', (I18n?.tc('Unread comments') ?? 'Unread comments') + ' ' + p.newComments));
+        if (hasCounts) {
+          meta.append(
+            h('span', null, (I18n?.tc('Reads') ?? 'Reads') + ' ' + count(p.read)),
+            h('span', null, (I18n?.tc('Likes') ?? 'Likes') + ' ' + count(p.like)),
+            h('span', null, (I18n?.tc('Wow') ?? 'Wow') + ' ' + count(p.recommend)),
+            h('span', null, (I18n?.tc('Shares') ?? 'Shares') + ' ' + count(p.share)),
+            ...(p.shares === null || p.shares === undefined ? []
+              : [h('span', null, (I18n?.tc('Sharers') ?? 'Sharers') + ' ' + count(p.shares))]),
+            h('span', null, (I18n?.tc('Comments') ?? 'Comments') + ' ' + count(p.comments)));
+        }
+        // A tap on the row expands the quality metrics the meta line has no room for: the share of readers who
+        // finished, the seconds a reader spent, and the follows the read brought in — whatever the detail page
+        // answered with. Second tap folds it back.
+        const bits = [];
+        if (p.finishRate != null) bits.push((I18n?.tc('Finish rate') ?? 'Finish rate') + ' ' + Math.round(p.finishRate * 100) + '%');
+        if (p.avgRead != null) bits.push((I18n?.tc('Avg read') ?? 'Avg read') + ' ' + whole(p.avgRead) + 's');
+        if (p.follows != null) bits.push((I18n?.tc('After read') ?? 'After read') + ' ' + count(p.follows));
+        const more = bits.length ? h('div', 'wx-row-more', bits.join(' · ')) : null;
+        const row = h('div', 'wx-row', title, meta, ...(more ? [more] : []));
+        if (more) {
+          row.classList.add('wx-expandable');
+          row.onclick = () => more.classList.toggle('open');
+        }
+        list.append(row);
+      }
+      if (!rows.length) list.append(h('div', 'empty', I18n?.tc('No articles yet') ?? 'No articles yet'));
+      parts.push(list);
+      body.replaceChildren(...parts);
+      // The last row is often taller than what is left of the card: fade it out rather than cut it on the rounded edge.
+      requestAnimationFrame(() => {
+        list.classList.toggle('wx-fade', list.scrollHeight > list.clientHeight + 1);
+        // The same give for the article rows: five counts are wider than a small card, and the groups give way from
+        // the end (comments first, the date last) instead of being cut mid-number by the row's own overflow.
+        for (const meta of list.querySelectorAll('.wx-row-meta')) {
+          while (meta.children.length > 1 && meta.scrollWidth > meta.clientWidth + 1)
+            meta.lastElementChild.remove();
+        }
+        // A translation longer than the card drops one size rather than clipping the follower gain at the end of
+        // the top line — the stats span keeps the row's spare width, so its own overflow is the signal, and the
+        // numbers give way in content (word, then shares) before the line clips them.
+        const stats = body.querySelector('.wx-top .wx-stats');
+        if (!stats || stats.scrollWidth <= stats.clientWidth + 1) return;
+        stats.style.fontSize = '10px';
+        if (stats.scrollWidth <= stats.clientWidth + 1) return;
+        // Still too long: the word goes, the number stays — the cap next to the count already says Followers.
+        const gain = stats.lastElementChild;
+        if (gain?.dataset?.gain) gain.textContent = ' · ' + gain.dataset.gain;
+        if (stats.scrollWidth <= stats.clientWidth + 1) return;
+        // And as a last resort the shares go: reads are what the panel is for, the delta is what it warns about.
+        stats.querySelector('[data-shares]')?.remove();
+      });
+      drawn = true;
+    });
+    return { update: load };
+  },
+};
+
 W.image = {
   needs: ['tick'],
   create(box, { o }) {

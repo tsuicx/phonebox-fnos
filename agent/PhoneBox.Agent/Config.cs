@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
@@ -94,6 +95,8 @@ public sealed class AgentConfig
     public CameraConfig Cameras { get; set; } = new();
     /// <summary>Home Assistant address and long-lived access token (the token never goes to the phone).</summary>
     public HomeAssistantConfig HomeAssistant { get; set; } = new();
+    /// <summary>WeChat Official Account backend session: the cookie and token stay on this computer, never on the phone.</summary>
+    public WeChatMpConfig WeChatMp { get; set; } = new();
     /// <summary>OBS Studio's WebSocket server (obs-websocket 5).</summary>
     public ObsConfig Obs { get; set; } = new();
     /// <summary>Discord desktop app (local IPC): the developer application's client id and secret (the secret never goes to the phone).</summary>
@@ -1123,6 +1126,43 @@ public sealed class HomeAssistantConfig
 {
     public string? Url { get; set; }
     public string? Token { get; set; }
+}
+
+/// <summary>
+/// The WeChat Official Account widget's session. A personal account cannot call any of the platform's data APIs, so
+/// the agent reads the numbers from the signed-in backend (mp.weixin.qq.com) instead: the Cookie header of a signed-in
+/// browser and the token in the backend URL. Both stay in <c>config.json</c> on this computer.
+/// </summary>
+public sealed class WeChatMpConfig
+{
+    /// <summary>The browser's Cookie header for mp.weixin.qq.com (write-only for the settings page, like a password).</summary>
+    public string? Cookie { get; set; }
+    /// <summary>The <c>token</c> query parameter of the backend URL, <c>https://mp.weixin.qq.com/cgi-bin/home?t=home/index&amp;token=…</c>.</summary>
+    public string? Token { get; set; }
+    /// <summary>Minutes between two reads of the backend (the phone's widget asks; the agent keeps the session).</summary>
+    public int RefreshMinutes { get; set; } = 5;
+
+    /// <summary>True once both halves of the session are there; the widget says "set it up on the computer" until then.</summary>
+    [JsonIgnore]
+    public bool Configured => !string.IsNullOrWhiteSpace(Cookie) && !string.IsNullOrWhiteSpace(Token);
+
+    /// <summary>Replaces the cookie with a marker for callers that are not the desktop settings page.</summary>
+    public static void Redact(JsonObject? settings)
+    {
+        if (settings?["weChatMp"] is not JsonObject section) return;
+        var has = !string.IsNullOrWhiteSpace(section["cookie"]?.GetValue<string>());
+        section.Remove("cookie");
+        section["cookieSet"] = has;
+    }
+
+    /// <summary>Keeps the stored cookie when the page saved without one (it only ever gets <c>cookieSet</c> back).</summary>
+    public static bool KeepCookie(AgentConfig? proposed, WeChatMpConfig stored)
+    {
+        if (proposed?.WeChatMp is not { } section || !string.IsNullOrWhiteSpace(section.Cookie)) return false;
+        if (string.IsNullOrWhiteSpace(stored.Cookie)) return false;
+        section.Cookie = stored.Cookie;
+        return true;
+    }
 }
 
 public sealed class PhoneConfig

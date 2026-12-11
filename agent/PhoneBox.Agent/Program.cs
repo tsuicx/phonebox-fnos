@@ -507,6 +507,8 @@ app.MapGet("/api/settings", (HttpRequest req, ConfigStore cfg, HttpResponse res)
     BambuConfig.Redact(settings); // and each Bambu printer's access code: "accessCodeSet" instead
     OctoPrintConfig.Redact(settings); // and each OctoPrint printer's API key: "apiKeySet" instead
     TrelloConfig.Redact(settings); // and the Trello key and token: "keySet" and "tokenSet" instead
+    // same for the WeChat backend cookie: the page gets "cookieSet", and only a same-origin save can replace it
+    WeChatMpConfig.Redact(settings);
     res.Headers["X-Config-Version"] = version.ToString(CultureInfo.InvariantCulture);
     return Results.Text(settings.ToJsonString(ConfigStore.WriteOpts), "application/json; charset=utf-8");
 });
@@ -543,6 +545,9 @@ app.MapPut("/api/settings", async (HttpRequest req, ConfigStore cfg, ControlDeck
     // the page never has the MQTT password, the Slack token, the Ollama key or the printers' keys and codes: a save without one keeps it
     // (a printer's only for the printer at the address it was saved for), an empty one removes it
     if (ConfigStore.KeepWriteOnly(proposed, current))
+        body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
+    // the page never gets the WeChat backend cookie back either, so a save keeps the stored one
+    if (WeChatMpConfig.KeepCookie(proposed, cfg.Get().WeChatMp))
         body = JsonSerializer.Serialize(proposed, ConfigStore.WriteOpts);
     // a typed site that cannot be used must not be dropped on save: report it while the user can still fix it
     if (WebsiteConfig.Invalid(proposed?.Websites) is { } siteError)
@@ -699,6 +704,16 @@ app.MapGet("/api/guba", async (ConfigStore cfg, string? code, int? count) =>
     return posts is null
         ? Results.Json(new { error = error ?? "no data" }, statusCode: 404)
         : Results.Json(new { posts, updated, error });
+});
+
+// WeChat Official Account widget: followers, reads, likes and comments from the signed-in backend session. A personal
+// account has no data API, so the agent reads the same backend pages an editor sees (see WeChatMp). The cookie stays on
+// this computer; ?debug=1 returns what each page answered and is local only (not in Lan.AllowedOverLan).
+app.MapGet("/api/wechatmp", async (ConfigStore cfg, string? debug) =>
+{
+    var config = cfg.Get();
+    if (debug != "1" && !config.Widgets(enabledPagesOnly: true).Any(w => w.Type == "wechatmp")) return Results.NotFound();
+    return Results.Json(await WeChatMp.ReadAsync(config.WeChatMp, debug == "1"));
 });
 
 // Phone mic status for the settings page and scripts (local port only: not a phone path, see Lan.AllowedOverLan).

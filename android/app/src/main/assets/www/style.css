@@ -474,6 +474,40 @@ body.night #navCard, body.night #navChip { display: none; }
 .fc-v { font-weight: 500; white-space: nowrap; }
 .fc-v small { color: var(--muted); font-weight: 400; }
 .fc-r { font-size: .78em; color: #7dd3fc; min-height: 1.1em; white-space: nowrap; }
+
+/* ---------- official account ---------- */
+/* The card's own layout: without it the count and the list are block children, so the list runs past the card and the
+   border radius clips its last row — and the texts sit in the corners the radius curves away from. */
+.w-wechatmp { padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+/* top line: the follower count, one size above the rest, shares the line with yesterday's traffic; baseline keeps
+   the mixed sizes on one text baseline (the device draws latin and CJK in different fonts — see the meta row) */
+.w-wechatmp .wx-top { display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.w-wechatmp .wx-top-num { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.w-wechatmp .wx-top-cap { font-size: 12px; color: var(--muted); }
+/* the stats keep the row's spare width and shrink before the line clips them */
+.w-wechatmp .wx-top .wx-stats { flex: 1; min-width: 0; font-size: 12px; }
+/* yesterday's line: one row, clipped rather than wrapped, because a wrapped line pushes the list out of the card. At
+   10px with a hair of negative tracking it just fits 昨天 · 阅读 4,738 · 分享 24 · 粉丝 +3 on a 4x3 card. */
+.w-wechatmp .wx-stats { font-size: 10px; letter-spacing: -.2px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-wechatmp .wx-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
+/* a row that does not fit ends in a fade instead of a half-drawn line against the rounded edge; only set when the
+   list really overflows (the widget watches its own height) */
+.w-wechatmp .wx-list.wx-fade { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 9px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 9px), transparent); }
+.w-wechatmp .wx-row { flex: none; display: flex; flex-direction: column; min-height: 0; }
+/* the expandable quality line: hidden until the row is tapped; a small nudge says the row opens */
+.w-wechatmp .wx-row-more { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none; }
+.w-wechatmp .wx-row-more.open { display: block; }
+.w-wechatmp .wx-expandable { cursor: pointer; }
+.w-wechatmp .wx-tomorrow { opacity: .75; }
+.w-wechatmp .wx-new-comments { color: #f59e0b; }
+/* Every title opens with a kind tag in 「」, whose glyph sits in the right half of its cell — the left half is
+   blank, so the whole line reads as indented against the date below it. Hang the bracket into the margin: the
+   title's ink then starts where the date and the counts start. */
+.w-wechatmp .wx-row-title { font-size: 11.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-indent: -0.5em; }
+/* baseline: the row mixes latin dates with CJK labels, and the device renders them in different fonts whose
+   "normal" line heights differ — stretched flex items would draw each from its own top and the baselines drift
+   apart (the date floats above the labels). Baseline alignment pins every span to the same text baseline. */
+.w-wechatmp .wx-row-meta { font-size: 10px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; overflow: hidden; white-space: nowrap; }
 /* Tall: one grid whose rows share the four column tracks, so a long day name or a rain value cannot move the other columns. */
 .fc.vert { display: grid; grid-template-columns: minmax(1.5em, 1fr) auto auto auto; grid-auto-rows: minmax(0, 1fr); align-items: center; column-gap: 4px; }
 .fc.vert .fc-i { display: contents; }

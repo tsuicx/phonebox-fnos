@@ -811,6 +811,21 @@ body.solo #general > h2, body.solo #general > .lead { display: none; }
         <div class="row"><button class="btn sm" id="haTest" data-i18n="s.test">Test</button><span class="hint" id="haState"></span></div>
       </div>
 
+      <div class="card" data-area="connections">
+        <h3 data-i18n="s.wx.title">WeChat Official Account</h3>
+        <p class="hint" style="margin:0 0 8px" data-i18n-html="s.wx.hint">For the <b>Official Account</b> widget. Sign in at
+          <a href="https://mp.weixin.qq.com" target="_blank" rel="noreferrer">mp.weixin.qq.com</a>, then paste the <b>Cookie</b>
+          request header from the developer tools and the <b>token</b> from the address bar. Both stay in
+          <code>config.json</code> on this computer; the cookie is write-only, so leaving it empty keeps the saved one.</p>
+        <p class="hint" style="margin:0 0 12px" data-i18n-html="s.wx.debug">What each backend page answered:
+          <a href="/api/wechatmp?debug=1" target="_blank" rel="noreferrer">/api/wechatmp?debug=1</a></p>
+        <div class="grid2">
+          <div class="field"><label data-i18n="s.wx.cookie">Cookie</label><input type="password" data-bind="weChatMp.cookie" autocomplete="off" spellcheck="false" placeholder="bizuin=…; slave_sid=…; slave_user=…; data_ticket=…"></div>
+          <div class="field"><label data-i18n="s.wx.token">token</label><input type="text" data-bind="weChatMp.token" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label data-i18n="s.wx.minutes">Minutes between reads</label><input type="number" min="1" max="180" data-bind="weChatMp.refreshMinutes" data-type="int"></div>
+        </div>
+      </div>
+
       <div class="card" data-status="mqtt.enabled" data-area="connections" id="mqttCard">
         <h3>MQTT</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="mqtt.enabled" aria-labelledby="mqttEnabledLabel"><span></span></label> <span id="mqttEnabledLabel" data-i18n="s.mqtt.enable">Connect to an MQTT broker</span></div>
