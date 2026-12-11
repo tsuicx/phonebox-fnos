@@ -1,0 +1,148 @@
+#!/bin/bash
+# PhoneBox on fnOS: start / stop / status.
+#
+# Two processes make up the app:
+#   1. PhoneBoxAgent  - the agent itself. Its settings server listens on 127.0.0.1:8765 only, and its Wi-Fi server
+#                       (for the phone app) on 0.0.0.0:8766 over HTTPS with a paired key.
+#   2. phonebox-proxy - a password-protected front door on :8790 that forwards to the settings server, so the fnOS
+#                       desktop and a normal browser on the LAN can actually reach the settings page.
+set -u
+
+APP="${TRIM_APPDEST:-/var/apps/phonebox/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/phonebox/var}"
+ETC="${TRIM_PKGETC:-/var/apps/phonebox/etc}"
+APP_HOME="${TRIM_PKGHOME:-$VAR/home}"
+PROXY_PORT="${TRIM_SERVICE_PORT:-8790}"
+
+AGENT_PORT="${PHONEBOX_AGENT_PORT:-8765}"   # settings server; loopback only
+LAN_PORT="${PHONEBOX_LAN_PORT:-8766}"       # the phone app over Wi-Fi
+AGENT_BIN="$APP/PhoneBoxAgent"
+PROXY_BIN="$APP/phonebox-proxy"
+LOG="$VAR/phonebox.log"
+PW_FILE="$VAR/proxy-password"
+CFG_DIR="$ETC/PhoneBox"
+CFG_FILE="$CFG_DIR/config.json"
+
+log_msg() { printf '%s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$LOG"; }
+
+as_app_user() {
+  if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ]; then
+    runuser -u "$TRIM_USERNAME" -- "$@"
+  else
+    "$@"
+  fi
+}
+
+fix_owner() {
+  if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ]; then
+    chown -R "$TRIM_USERNAME:${TRIM_GROUPNAME:-$TRIM_USERNAME}" "$VAR" "$ETC" "$APP_HOME" 2>/dev/null
+  fi
+}
+
+agent_running() { pgrep -f "$AGENT_BIN" >/dev/null 2>&1; }
+proxy_running() { pgrep -f "$PROXY_BIN" >/dev/null 2>&1; }
+
+rotate_log() {
+  if [ -f "$LOG" ] && [ "$(wc -c <"$LOG" 2>/dev/null || echo 0)" -gt 5242880 ]; then
+    mv -f "$LOG" "$LOG.1"
+  fi
+}
+
+ensure_password() {
+  if [ ! -s "$PW_FILE" ]; then
+    printf 'phonebox\n' >"$PW_FILE"
+    chmod 600 "$PW_FILE" 2>/dev/null
+    log_msg "created $PW_FILE with the default password; change it and restart the app"
+  fi
+}
+
+# The agent writes config.default.linux.json on first run; we seed the few values a NAS needs before that happens.
+# A partial document is enough: every other field falls back to the agent's own defaults.
+ensure_config() {
+  mkdir -p "$CFG_DIR"
+  [ -s "$CFG_FILE" ] && return 0
+  local token
+  token="$(openssl rand -hex 32 2>/dev/null || od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+  cat >"$CFG_FILE" <<JSON
+{
+  "lan": {
+    "enabled": true,
+    "port": $LAN_PORT,
+    "token": "$token"
+  },
+  "updates": {
+    "auto": false,
+    "repo": "ersinkoc/phonebox"
+  }
+}
+JSON
+  chmod 600 "$CFG_FILE" 2>/dev/null
+  log_msg "seeded $CFG_FILE (Wi-Fi on port $LAN_PORT, self-update off: the app center owns updates here)"
+}
+
+start_agent() {
+  agent_running && return 0
+  log_msg "starting agent ($AGENT_BIN) on 127.0.0.1:$AGENT_PORT"
+  if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ]; then
+    runuser -u "$TRIM_USERNAME" -- env HOME="$APP_HOME" XDG_CONFIG_HOME="$ETC" XDG_DATA_HOME="$VAR" \
+      "$AGENT_BIN" --port "$AGENT_PORT" >>"$LOG" 2>&1 &
+  else
+    env HOME="$APP_HOME" XDG_CONFIG_HOME="$ETC" XDG_DATA_HOME="$VAR" \
+      "$AGENT_BIN" --port "$AGENT_PORT" >>"$LOG" 2>&1 &
+  fi
+}
+
+start_proxy() {
+  proxy_running && return 0
+  log_msg "starting proxy on :$PROXY_PORT -> 127.0.0.1:$AGENT_PORT"
+  as_app_user "$PROXY_BIN" \
+    -listen ":$PROXY_PORT" \
+    -target "127.0.0.1:$AGENT_PORT" \
+    -password-file "$PW_FILE" >>"$LOG" 2>&1 &
+}
+
+case "$1" in
+start)
+  mkdir -p "$VAR" "$ETC" "$APP_HOME"
+  rotate_log
+  ensure_password
+  ensure_config
+  fix_owner
+  start_agent
+  # The settings server is up in a second or two; the proxy would answer 502 until then, which is fine.
+  start_proxy
+  sleep 2
+  if agent_running; then
+    log_msg "agent is up"
+    exit 0
+  fi
+  log_msg "agent failed to start; see $LOG"
+  echo "PhoneBox agent did not start. See $LOG" >"${TRIM_TEMP_LOGFILE:-/dev/null}"
+  exit 1
+  ;;
+
+stop)
+  log_msg "stopping"
+  pkill -TERM -f "$PROXY_BIN" 2>/dev/null
+  pkill -TERM -f "$AGENT_BIN" 2>/dev/null
+  for _ in $(seq 1 10); do
+    agent_running || proxy_running || break
+    sleep 1
+  done
+  proxy_running && pkill -KILL -f "$PROXY_BIN" 2>/dev/null
+  agent_running && pkill -KILL -f "$AGENT_BIN" 2>/dev/null
+  exit 0
+  ;;
+
+status)
+  if agent_running; then
+    exit 0
+  fi
+  exit 3
+  ;;
+
+*)
+  echo "usage: $0 {start|stop|status}" >"${TRIM_TEMP_LOGFILE:-/dev/null}"
+  exit 1
+  ;;
+esac
