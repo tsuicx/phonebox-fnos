@@ -132,6 +132,37 @@ public sealed class NvidiaDemandTests
         finally { File.Delete(ids); }
     }
 
+    /// <summary>
+    /// A laptop whose discrete GPU has no proprietary driver (a NAS distribution that never installed it, or a container
+    /// without the device nodes): nvidia-smi has nothing to read, but sysfs still lists the card, so the panel shows it
+    /// by name at 0 % instead of "No second GPU".
+    /// </summary>
+    [Fact]
+    public void ACardWithoutADriverIsStillNamedFromSysfs()
+    {
+        var ids = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(ids, "10de  NVIDIA Corporation\n\t1d10  GP108M [GeForce MX150]\n");
+            var card = Assert.Single(NvidiaDemand.Names([new("0000:01:00.0", 0x1d10, "on", "unsupported")], ids));
+            Assert.Equal("NVIDIA GeForce MX150", card.Name);
+            Assert.Equal("nvidia", card.Vendor);
+            Assert.Equal("sysfs", card.Source);
+            Assert.False(card.Integrated);
+            Assert.Equal<double?>(0, card.Util);
+            Assert.Null(card.Temp);
+            Assert.Null(card.VramTotal);
+
+            // the panel's list: the discrete card first, the processor's own second
+            var igpu = new GpuInfo("Intel UHD Graphics 620", 4, 38, null, null, null, null, null, 300,
+                Vendor: "intel", Source: "sysfs", Integrated: true);
+            var list = Gpus.Compose([card], null, [igpu]);
+            Assert.Equal(["NVIDIA GeForce MX150", "Intel UHD Graphics 620"], list.Select(g => g.Name));
+            Assert.Equal("nvidia", list[0].Vendor);
+        }
+        finally { File.Delete(ids); }
+    }
+
     private static GpuInfo Card(double? util) => new("NVIDIA GeForce RTX 4050 Laptop GPU", util, 50, 5, 60, 0.3, 6, null, 300);
 
     [Fact]

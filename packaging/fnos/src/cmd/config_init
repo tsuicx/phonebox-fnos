@@ -1,0 +1,4 @@
+#!/bin/bash
+# fnOS lifecycle hook. PhoneBox keeps its state in TRIM_PKGETC / TRIM_PKGVAR, which survive install and upgrade,
+# so there is nothing to migrate here. cmd/main seeds the first-run settings.
+exit 0

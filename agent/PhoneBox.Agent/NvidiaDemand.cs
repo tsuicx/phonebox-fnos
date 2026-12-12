@@ -84,9 +84,18 @@ internal static class NvidiaDemand
                 Util = 0, Temp = null, Power = null, VramUsed = null, VramTotal = null, Fan = null, Clock = null, HotSpot = null, MemTemp = null,
                 MemClock = null, PowerPct = null, FanRpm = null, Source = "sysfs",
             })];
-        return [.. cards.Select(c => new GpuInfo(NameOf(c, pciIds), Util: 0, Temp: null, Power: null, PowerLimit: null,
-            VramUsed: null, VramTotal: null, Fan: null, Clock: null, Vendor: "nvidia", Source: "sysfs"))];
+        return Names(cards, pciIds);
     }
+
+    /// <summary>
+    /// The cards sysfs lists, by name only, with no live value at all: for a GPU that nvidia-smi cannot read — a sleeping
+    /// card before any reading, and a card without the proprietary driver (a NAS distribution that never installed it, a
+    /// container without the device nodes, or the switch in Settings turned off). The panel then shows the card at 0 %
+    /// instead of claiming there is no second GPU; the name comes from pci.ids.
+    /// </summary>
+    public static List<GpuInfo> Names(IReadOnlyList<NvidiaPm> cards, string? pciIds = null) =>
+        [.. cards.Select(c => new GpuInfo(NameOf(c, pciIds), Util: 0, Temp: null, Power: null, PowerLimit: null,
+            VramUsed: null, VramTotal: null, Fan: null, Clock: null, Vendor: "nvidia", Source: "sysfs"))];
 
     private static string NameOf(NvidiaPm card, string? pciIds)
     {

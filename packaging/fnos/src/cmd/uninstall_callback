@@ -1,0 +1,4 @@
+#!/bin/bash
+# Settings, pairings and the panel layout stay in the app data directory on purpose: a reinstall picks them up again.
+# Uninstalling with "delete data" in the app center removes them.
+exit 0

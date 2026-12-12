@@ -142,4 +142,28 @@ public static class AppPaths
 
     /// <summary>Neutral working directory for child processes, so they never lock the install folder.</summary>
     public static string NeutralCwd => Path.GetTempPath();
+
+    /// <summary>The folders a tool is looked for in when the agent's own PATH doesn't name one.</summary>
+    private static readonly string[] ToolDirs =
+        ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/opt/homebrew/bin"];
+
+    /// <summary>
+    /// A tool's path, for <see cref="System.Diagnostics.ProcessStartInfo"/>. The agent's PATH is not guaranteed: the fnOS
+    /// package starts it from a shell script that exports none, and <c>Process.Start("nvidia-smi")</c> then fails with
+    /// "No such file or directory" while the same command works from a login shell — the reading silently stayed empty.
+    /// PATH is searched first, then the usual install folders; a name nothing matches comes back unchanged, so a healthy
+    /// system behaves exactly as before.
+    /// </summary>
+    public static string ResolveTool(string name)
+    {
+        if (OperatingSystem.IsWindows()) return name;
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var dir in dirs.Concat(ToolDirs))
+        {
+            var file = Path.Combine(dir.Trim(), name);
+            try { if (File.Exists(file)) return file; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
+        return name;
+    }
 }

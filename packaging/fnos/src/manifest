@@ -1,0 +1,17 @@
+appname=phonebox
+version=@VERSION@
+display_name=PhoneBox
+desc=用一台闲置的安卓手机当 NAS 的状态面板：CPU、内存、磁盘、网络、进程、天气、日历、MQTT、Home Assistant、Webhook 与规则，面板在浏览器里拖拽编辑。本包是社区第三方封装，运行的是本仓库源码构建的 PhoneBox @VERSION@ Linux 代理（含微信公众号等本地改动），不含手机 App（手机端从上游 release 安装 APK）。设置页有密码，手机通过 8766 端口配对。
+source=thirdparty
+platform=@PLATFORM@
+maintainer=phonebox-fnos (unofficial packaging)
+maintainer_url=https://github.com/ersinkoc/phonebox
+distributor=phonebox-fnos (unofficial packaging)
+distributor_url=https://github.com/ersinkoc/phonebox
+os_min_version=1.2.0
+desktop_uidir=ui
+desktop_applaunchname=phonebox.Application
+service_port=8790
+checkport=true
+ctl_stop=true
+disable_authorization_path=true

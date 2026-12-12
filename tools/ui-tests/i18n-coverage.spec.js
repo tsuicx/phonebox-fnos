@@ -120,6 +120,8 @@ test('the settings page shows no English left in Vietnamese, with every section 
     'UMIDIGI BISON', 'samsung SM-X200',
     // literal values the API accepts, shown inside <code>: translating them would break the examples
     '(ok / warn / error)', '(ok / warn / error),',
+    // the WeChat card's debug URL and the shape of the cookie header it asks for: a URL and an example value, not text
+    '/api/wechatmp?debug=1', 'bizuin=…; slave_sid=…; slave_user=…; data_ticket=…',
   ].concat(
     // English names of the other languages in the picker
     names,

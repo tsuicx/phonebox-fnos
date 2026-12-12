@@ -1,0 +1,9 @@
+{
+    "defaults":
+    {
+        "run-as": "package"
+    },
+    "username": "phonebox",
+    "groupname": "phonebox",
+    "join-groups": ["docker"]
+}
