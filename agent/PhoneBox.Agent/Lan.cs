@@ -201,6 +201,8 @@ public static class Lan
         || path.StartsWithSegments("/api/media") || path.StartsWithSegments("/api/volume") || path.StartsWithSegments("/api/quotas")
         || path == "/api/stocks" || path == "/api/stocks/minutes"
         || path == "/api/guba"
+        // the WeChat Official Account widget: numbers read by the agent; the session itself never leaves the computer
+        || path == "/api/wechatmp"
         // Home Assistant voice is a paired-phone action. The URL and token stay on this computer; recognized speech
         // is sent as free text to the local Agent and then to this user's Home Assistant conversation API. /api/ha/test
         // stays local; this is the paired phone operation that needs the allow-list entry.

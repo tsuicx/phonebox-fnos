@@ -15,6 +15,80 @@
   marks a release value on the wrong side of the threshold, and settings refuse it. This completes #242 (the "no
   update for N seconds" condition and `>=` / `<=` came in 0.9.21). Asked in #242 by [menes97](https://github.com/menes97).
 
+- **WeChat Official Account widget** (Settings › General › WeChat Official Account): followers, a seven-day trend,
+  yesterday's new and lost followers, and the latest published articles with their reads, likes, "在看", shares and
+  comments. A
+  personal account cannot call any of the platform's data APIs — they are for certified enterprise accounts — so the
+  agent reads the same backend pages an editor sees on `mp.weixin.qq.com`, with the cookie and token of your own
+  signed-in session. The cookie is write-only for the settings page, both stay in `config.json` on the computer, and the
+  phone only gets the numbers. A read that fails keeps the last good values and says why (*Sign in again*, *Some numbers
+  are unavailable*) instead of emptying the widget. `GET /api/wechatmp` answers the phone; `?debug=1` adds the first
+  1,500 characters of each backend answer, the cookie fields the paste carried (`found` / `missing`) and is local only.
+  A pasted cookie is cleaned before it is sent — a leading `Cookie:`, the line breaks DevTools adds to a long value, a
+  whole Headers panel (the request's `Cookie` line wins over any `Set-Cookie` above it), a pasted link, and a reply's
+  `Path`/`Expires` attributes are all dropped — so a paste that carried the wrong pane is named as such instead of
+  looking like an expired session. Requests carry the console's own `X-Requested-With` / `Accept-Language` headers and a
+  token-bearing referrer. The follower count is read from the home page asked as a document: the number nearest the
+  总用户数 label — above it in the overview strip, after it in older builds, with the strip itself, the account header
+  and any inline count object as fallbacks — and, when a build fills that label from script and leaves the markup empty,
+  from the same page's own JSON answer instead — there the field is `home_info.total_friend_cnt`, so it is looked for
+  by "friend" as well as by "user". The user analysis pages answer an empty body to a personal account, so yesterday's
+  numbers are read from the home page's own `yesterday_summary` instead: `pv` is the day's reads, `share` its shares and
+  `subscribe` its new followers, which is what the panel prints on one line under the count
+  (*昨天 · 阅读 4,738 · 分享 24 · 粉丝 +3*). That line is one row by design: in a language too long for a 4x3 card it
+  gives up the word first, then the shares, rather than clip the follower change off the end.
+  A number no page carries is shown as a dash rather than as 0, and a number a page simply omits stays absent — an
+  unknown is never sent as a zero. On the article rows the same rule runs the other way: a count a page answered with
+  0 is a real 0 (an article with no comments yet prints 留言 0), and only a count no page carried — an article
+  published today, whose figures the console produces from the day after publication on — is left out, the row
+  printing its date alone. Articles come from `cgi-bin/appmsgpublish` (发布, two nested JSON strings) **and**
+  `cgi-bin/appmsg` (群发), merged and sorted newest first; a 发表记录 row that stands for one article prints that
+  article's numbers on the row above `publish_info`, so the row is read too, and each number is found by the name of its
+  field (`read_num`, `like_num`, `old_like_num`, …, including counts nested in a stringified `appmsg_stat`), so a renamed
+  field does not blank the panel. The full per-article numbers come from the console's 统计 → 内容分析 pages, which a
+  personal account answers even though every data API of the platform is closed to it: the analysis list
+  (`misc/appmsganalysis?action=get_article_total`, with the flat `datacubequery` POST the older table read as a
+  fallback, both merged by msgid) names each article of the window with its msgid — the window covers the newest
+  article, a month at least, a quarter at most — and each article's detail page
+  (`misc/appmsganalysis?action=detailpage`) prints its full counts in the page's own markup, server-rendered, no script
+  needed: reads, likes, 在看 (wow), shares, comments and the follows the read brought in. A publish row's `aid` already
+  carries the msgid shape, so the list is a matcher and a fallback rather than the only source, and rows that repeat a
+  title match by the publication day nearest the article's own. The console's content kind travels with every row
+  (`item_show_type`): 0 is an article, 8 a picture post (贴图) — every row's title is prefixed with its kind
+  (「文章」… / 「贴图」…, translated), the opening bracket hangs into the margin (text-indent: -0.5em) so the title's
+  ink shares the date's left edge instead of reading as indented, and an article and a picture post sharing a title
+  stay two rows, each matched only to its own kind's counts. The article list leads with the highest-read article
+  under a 「置顶」 tag (pinned before the "articles to show" cut, so a hit deep in the publish list still surfaces;
+  the rest keeps its newest-first order, and an article whose reads are not answered with can never take the lead).
+  A row prints both share units when the console answers with both: 分享 (times, from the detail page) and 分享人
+  (people, from the analysis list) — the home strip's 分享 is people too (昨日分享(人), as the console titles it),
+  while an article's other counts are times, cumulative since its publication — a single article can out-share the
+  account's daily people count without either number being wrong. Thirty articles are fetched (was ten) and the
+  details of twelve, so the pinned lead is the highest-read article of the past week, not just of the newest ten, and
+  a tap on a row expands the quality metrics the meta line has no room for — finish rate, average read time, the
+  follows the read brought in. The strip carries the unread comments from the console's own comment threads (留言管理's real-time list, today's
+  articles included): a comment past the author's read position and each comment's unread replies count, shown as
+  未读留言 N on the strip while N > 0, and on the article's own row (the red dots on the bootstrap stay zero for
+  all of this, so they are not read). The widget polls every three minutes and the agent's refresh default dropped to five, so
+  the near-real-time counters reach the phone with minutes of lag instead of quarters of an hour. A row published
+  today has no counts anywhere — the console produces one day's figures from the day after publication on, at
+  noon — and now says so on the row (明日出数) instead of showing a bare date; yesterday's articles get theirs
+  when the noon batch lands. The overview's follower count and yesterday's
+  traffic share one line, the count a size above the rest, baseline-aligned (the device draws latin and CJK in
+  different fonts; stretched flex rows put their baselines astray). An article published
+  today answers the shell without
+  numbers — the console produces one day's figures from the day after publication on — and its row prints its date
+  alone; a row of numbers wider than the card gives up whole groups from the end (comments first, the date last)
+  instead of being cut mid-number. `?debug=1` also reports, per request, its
+  status, whether it answered JSON or the single-page shell and the backend's own `ret` (`probes`), the markup around
+  the follower label and the count fields of the page's script (`home`), which analysis list answered and its rows
+  (`analysis`), how many detail pages carried numbers and the first one's block (`detail`), and the field names of the
+  first article, of its 发表记录 row and of the 群发 list (`articleFields` / `groupFields` / `listFields`).
+  The card has its own layout rule — a padded flex column — so its texts clear the border radius instead of sitting in
+  the corners it curves away from, a list that runs past the card fades instead of being cut on the rounded edge, and
+  the follower count is a whole number (0, not 0.000).
+  The settings card and the widget are translated into every interface language, as the other settings cards are.
+
 ## 0.11.1 — 2026-12-12
 
 **New widget:** Phone queue, in the Control Deck category: the play queue of the music app on the panel phone
