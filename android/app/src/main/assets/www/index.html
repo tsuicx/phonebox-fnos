@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>PhoneBox</title>
+<!-- the browser panel (#41): Add to Home Screen opens the panel full screen, like an app -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#06080b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PhoneBox">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="controls.css">
 <link rel="stylesheet" href="appearance.css">
@@ -11,6 +20,7 @@
 <link rel="stylesheet" href="theme-terminal.css">
 <link rel="stylesheet" href="theme-neumorphism.css">
 <link rel="stylesheet" href="theme-depth.css">
+<link rel="stylesheet" href="safe-gfx.css">
 </head>
 <body>
 <!-- Pages and widgets are built by main.js and widgets/*.js from the layout designed in the agent's settings page. -->
@@ -22,8 +32,9 @@
 <div id="pagePauseOverlay" aria-hidden="true"></div>
 
 <div id="overview" hidden>
-  <div class="ov-head"><span data-i18n="panel.allPages">All pages</span> <small data-i18n="panel.overviewHint">tap one to jump · volume keys flip pages · long-press a page to come back here</small><button class="ov-pc" id="ovRules" hidden></button><button class="ov-pc" id="ovAod" hidden></button><button class="ov-pc" id="ovBridge" hidden></button><button class="ov-pc" id="ovPhoneMedia" hidden></button><button class="ov-pc" id="ovConn" hidden></button></div>
+  <div class="ov-head"><span data-i18n="panel.allPages">All pages</span> <small data-i18n="panel.overviewHint">tap one to jump · volume keys flip pages · long-press a page to come back here</small><button class="ov-pc" id="ovRules" hidden></button><button class="ov-pc" id="ovAod" hidden></button><button class="ov-pc" id="ovBridge" hidden></button><button class="ov-pc" id="ovPhoneMedia" hidden></button><button class="ov-pc" id="ovConn" hidden></button><button class="ov-pc" id="ovGfx" hidden></button></div>
   <div id="ovPcs" class="ov-pcs" hidden></div>
+  <div id="ovGfxMenu" class="ov-pcs" hidden></div>
   <div id="ovGrid"></div>
 </div>
 
@@ -205,7 +216,9 @@
 <script src="locale-zz-bambu.js"></script>
 <script src="locale-zz-torch.js"></script>
 <script src="locale-zz-rule-conditions.js"></script>
+<script src="locale-zz-rule-sentence.js"></script>
 <script src="locale-zz-colorscheme.js"></script>
+<script src="locale-zz-windowslock.js"></script>
 <script src="locale-zz-klipper.js"></script>
 <script src="locale-zz-octoprint.js"></script>
 <script src="locale-zz-websites.js"></script>
@@ -223,10 +236,13 @@
 <script src="locale-zz-clipboard.js"></script>
 <script src="locale-zz-appupdate.js"></script>
 <script src="locale-zz-microphone-mute.js"></script>
+<script src="locale-zz-listen-keep.js"></script>
+<script src="locale-zz-second-brain.js"></script>
 <script src="locale-zz-discord-bar.js"></script>
 <script src="locale-zz-ghnotes.js"></script>
 <script src="locale-zz-phoneapps.js"></script>
 <script src="locale-zz-wifiadb.js"></script>
+<script src="locale-zz-phonechoice.js"></script>
 <script src="locale-zz-tones.js"></script>
 <script src="locale-zz-pet.js"></script>
 <script src="locale-zz-spotify.js"></script>
@@ -243,6 +259,10 @@
 <script src="locale-zz-pc-look.js"></script>
 <script src="locale-zz-camera-enlarge.js"></script>
 <script src="locale-zz-phonequeue.js"></script>
+<script src="locale-zz-browser-panel.js"></script>
+<script src="locale-zz-plugins.js"></script>
+<script src="locale-zz-safe-graphics.js"></script>
+<script src="locale-zz-widget-list.js"></script>
 <script src="i18n.js"></script>
 <script src="icons.js"></script>
 <script type="module" src="main.js"></script>

@@ -1,7 +1,7 @@
 import { $, API, D, LEVEL_COLOR, alarmWake, isWorkBuddyApproval, approvals, lightOf, phoneMediaArt, phoneMediaControl, phoneAudio, phoneMute, phoneVolume, resolveMedia, setMediaChoice, LOCALE, mediaHtml, METRICS, PANEL_HEADERS, PREVIEW, Q_STYLE, S_ORDER, agentClock, ago, api, bridge, averageColor, buildLayout, buzz, cfg, chime, cfgVersion, chart, whiteChartDash, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, clockPeriod, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, en, haptic, hasProcessesPage, hist, hour12, icon, keyButton, setKeyFace, labelled, levelOf, mediaPosMs, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, quotaWanted, r1, swapGb, registerProcessesSorter, renderStatus, ringSvg, setArtColor, configMark, configReadSince, localWriteStored, setMediaState, setVolDragging, shortDur, shortGpu, store, t, tick, toast, volDragging, wxBlock, wxDeg, wxIcon, emo, rich, tp, tpv, quotaText, providersFor, pages, curPage, gotoPageRef, tapPlayPause, endPlayHold, seekMedia } from '../main.js';
 import { W } from '../registry.js';
 import { weekStartDay } from './time.js';
-import { invalidateDeckState } from './controls.js';
+import { invalidateDeckState, deckState, listenToggleButton } from './controls.js';
 import { parseWidgets } from './stack.js';
 import { every } from './helpers.js';
 
@@ -302,6 +302,16 @@ W.media = {
       switching = false;
     };
     counter.addEventListener('click', (e) => { e.stopPropagation(); selectPlayer(1); });
+    // optional 🎧 at the end of the controls row: the same shared Listen player as the pc-listen widget (#1661),
+    // started by this widget (the agent authorizes a media widget only with its "listen" option on) and kept
+    // across pages only with its own keepPlaying option. Outside .vol so a narrow card (which hides the volume
+    // row) still shows it
+    let listenParts = null;
+    if (o.listen === true && widgetKey) {
+      listenParts = listenToggleButton(widgetKey, o, box, true);
+      listenParts.toggle.classList.add('m-listen');
+      q('.m-controls').appendChild(listenParts.toggle);
+    }
     let swipe = null;
     top.addEventListener('pointerdown', (e) => { if (!switching) swipe = { x: e.clientX, y: e.clientY, id: e.pointerId, dragging: false }; });
     top.addEventListener('pointermove', (e) => {
@@ -480,6 +490,7 @@ W.media = {
           return;
         }
         if (kind === 'state') stateGen++;
+        if (listenParts) deckState().then((data) => listenParts.render(data)).catch(() => {});
         const usePhoneAudio = !!m?.phone || source === 'phone';
         const a = usePhoneAudio ? phoneAudio() : (perApp ? (D.state?.mediaAudio || D.state?.audio) : D.state?.audio); // the row follows the song shown: the app's own volume only when opted in
         vol.disabled = (!a || a.canControl === false);
@@ -554,7 +565,7 @@ W.media = {
           else { img.classList.remove('on'); setArtColor(null); }
         }
       },
-      destroy() { dropBar(); dropVol(); endScrub(false); cancelVolumeDrag(); },
+      destroy() { dropBar(); dropVol(); endScrub(false); cancelVolumeDrag(); listenParts?.destroy(); },
     };
   },
 };
@@ -1114,17 +1125,20 @@ W.sessions = {
         const rows = [
           [tp('Hook'), wb == null ? null : wb.installed === true ? tp('installed') : wb.installed === false ? tp('not installed') : null],
           [tp('Agent setting'), wb == null ? null : wb.approvals === true ? tp('on') : wb.approvals === false ? tp('off') : null],
-          // the agent's recent flag is only as fresh as the last frame: when the feed stops, the age
-          // keeps counting and passes the same 90 s window, so an old "recent" turns stale too.
-          // The flag rides the status files only (a transcript row has no process and no
-          // flag — its write time ages by itself and is the row's own clock), so a
-          // chat found only through its transcript never reads stale here either.
+          // A quiet heartbeat is a long silence, not a finished session — the row's own status
+          // (drawn above) still says "working". Calling it "stale" reads as if the chat had ended,
+          // so show how long ago the last beat was instead, in the panel's own words. Both spellings
+          // use keys every locale already carries: seconds under a minute, minutes/hours/days past
+          // it through the shared shortDur() formatter, so a silent session says "1h 26m ago" rather
+          // than a verdict it cannot back up.
           [tp('Last heartbeat'), beatAge == null ? null
-            : (s.pid != null && s.recent === false) || beatAge > 90 ? tp('stale') : tpv('{n}s ago', { n: beatAge })],
+            : beatAge < 60 ? tpv('{n}s ago', { n: beatAge })
+            : t('time.ago', { dur: shortDur(beatAge * 1000) })],
         ];
         box.replaceChildren(h('div', 'conv-h', tp('WorkBuddy check')), ...rows.map(([label, text]) => {
           const strong = h('strong', null, text ?? tp('unknown'));
-          if (text == null || text === tp('stale')) strong.classList.add('wb-unknown');
+          // only an unreadable value is grey now: a long silence is reported as an age, not a verdict
+          if (text == null) strong.classList.add('wb-unknown');
           return h('div', 'wb-check-row', h('span', null, label), strong);
         }));
       };

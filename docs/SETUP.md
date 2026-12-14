@@ -357,6 +357,17 @@ Then pair the phone in one of two ways:
   A phone paired this way only uses Wi-Fi: plugging it into the PC does not wake it or open the panel, there is no
   USB fallback when Wi-Fi drops, and app updates come over Wi-Fi when you tap the update notice (see [Updates](#updates))
   instead of over USB.
+- **Without a cable and without a camera:** a phone whose camera cannot scan the QR code (a broken camera, a screen
+  the camera cannot read) pairs with the same link as text. In the **Pair a phone over Wi-Fi** window click **Copy the
+  pairing link**, send the link to the phone (a note to yourself, a message to your own account, a file share), and
+  copy it there. In the app tap the red **PC not connected** label at the top (or open the page overview and tap
+  **Wi-Fi**), then tap **Paste a pairing link**. The app reads the clipboard only when you tap it, accepts only one
+  complete pairing link (anything else is refused with a message and nothing is paired), and then asks the same
+  question as for the QR code: the computer, its addresses and the check code the window shows. Compare the code
+  before you tap **Pair**. The link is the QR code as text: the same 5 minutes, the same single use, so copy it again
+  if it expired. **Send the link only to your own device: anyone who has it, within those 5 minutes, can pair.** There
+  is no short code to type on the phone instead: a short code cannot carry the certificate fingerprint that the phone
+  pins, so it would not protect against another computer on the network answering in your computer's place.
 - **Over USB:** plug the phone in once.
 
 Either way the phone gets the PC's addresses, a secret key and the fingerprint of the agent's self-signed TLS
@@ -436,9 +447,12 @@ A remembered phone's Wi-Fi connection is used with **Phone to use** empty, like 
 choose it under **Phone to use** by its serial number (listed with its name): it is then followed across ports. A
 phone adb reaches over the network that is *not* remembered is still set up and updated only when **Phone to use**
 names exactly its adb serial. adb lists a Wi-Fi phone by its address (`192.168.1.20:41000`) or, when it found it by
-mDNS, by a name like `adb-<serial>-<id>._adb-tls-connect._tcp`, and may list it both ways; the agent uses one. A
-device that hasn't accepted this computer's adb key yet is named in a warning, so you know to allow USB debugging on
-the phone.
+mDNS, by a name like `adb-<serial>-<id>._adb-tls-connect._tcp`, and may list it both ways; the agent uses one, and
+**Phone to use** and **Ignored USB devices** show it as one entry (ignoring it ignores both names). Both lists show each
+phone's name (the one set under Settings › About phone › Device name on the phone, else its model) next to its serial,
+read over adb in the background while the settings page is open. If **Phone to use** names a phone that is not
+connected, a warning says so: while it is set, no other phone is set up or updated. A device that hasn't accepted this
+computer's adb key yet is named in a warning, so you know to allow USB debugging on the phone.
 
 The remembered phones (serial number, name, last address and the two choices, nothing secret) are kept in
 `wifi-adb-phones.json` next to `config.json`, readable only by you. The pairing code is used once and never saved; adb
@@ -531,6 +545,24 @@ device running LineageOS 14.1 (Android 7), LineageOS's own x86 WebView can repla
 
 This worked on a GT-P5200 with LineageOS 14.1 (Android 7.1.2), where Chrome 101 is installed next to it. Without root
 there is no newer WebView for these devices.
+</details>
+
+<details><summary><b>The app closes by itself every few seconds or minutes, on a phone with a Mali GPU.</b></summary>
+
+Some phone GPU drivers (seen with MediaTek Helio and Mali: `adb logcat -b crash` shows `SIGSEGV` in `Chrome_InProcGp`,
+inside `/vendor/lib64/egl/libGLES_mali.so`, called from `glCopyTexSubImage2D`) seem to crash when the WebView draws blur,
+glass or filter effects (the exact trigger varies with the driver). The crash takes the whole app with it and nothing in the app can catch it, so it starts again
+and crashes again. From Android 11, PhoneBox notices this: after two native crashes within 15 minutes it switches
+itself to **safe graphics** for the following launches and shows a message once. Safe graphics draw the panel in
+software and turn off blur, glass (backdrop filter), blend and filter effects and the fades of large layers; the panel
+looks plainer but works the same.
+
+To choose it yourself, long-press the page dots to open the page overview and tap **Graphics**: **Automatic** (the
+default: switch after two crashes, then stay on until you choose again), **Hardware** (never switch) or **Safe**
+(always). The choice is kept on that phone only. On Android 10 and older the app cannot tell why it ended, so it never
+switches by itself: pick **Safe** there. Choosing **Automatic** again forgets an earlier automatic switch and tries
+hardware drawing once more. Safe graphics are not a cure for a phone that closes the app for other reasons (low
+memory, a battery saver); `adb logcat -b crash` tells which it is.
 </details>
 
 <details><summary><b>I want the volume keys to change the phone's volume.</b></summary>

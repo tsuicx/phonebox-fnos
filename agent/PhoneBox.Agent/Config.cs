@@ -54,6 +54,8 @@ public sealed class AgentConfig
     public LanConfig Lan { get; set; } = new();
     /// <summary>Settings › Phone connection › Wi-Fi ADB: connect remembered phones again by themselves.</summary>
     public WifiAdbConfig WifiAdb { get; set; } = new();
+    /// <summary>Settings › Display › Kiosk: follow the computer's lock, sleep and resume on Windows.</summary>
+    public WindowsSessionConfig WindowsSession { get; set; } = new();
     public UpdateConfig Updates { get; set; } = new();
     public ClaudeConfig Claude { get; set; } = new();
     /// <summary>Symbols for the Stocks widget watchlist.</summary>
@@ -172,6 +174,11 @@ public sealed class AgentConfig
     public ComputerTimeConfig ComputerTime { get; set; } = new();
     /// <summary>The phone's microphone, played into a virtual audio cable (Windows; off by default).</summary>
     public PhoneMicConfig PhoneMic { get; set; } = new();
+    /// <summary>Installed plugins the user reviewed (#40): on or off, and the hash of the files approved. Written only by
+    /// the plugin store (<see cref="ConfigStore.UpdatePlugins"/>); a settings save keeps the stored value. Never sent to
+    /// the phone.</summary>
+    [JsonConverter(typeof(PluginApprovalsConverter))]
+    public Dictionary<string, PluginApproval> Plugins { get; set; } = new(StringComparer.Ordinal);
 
     private PhoneConfig? PhoneFor(string? deviceId) =>
         string.IsNullOrWhiteSpace(deviceId) ? null : Phones.FirstOrDefault(p => p.Id == deviceId);
@@ -642,6 +649,12 @@ public sealed class LanConfig
     public string? Token { get; set; }
     /// <summary>Separate key for the webhook API from other machines (push/notify/goto/refresh only). May appear in URLs.</summary>
     public string? WebhookToken { get; set; }
+    /// <summary>The browser panel (#41): serve the panel at https://&lt;address&gt;:&lt;port&gt;/panel/ to browsers paired with
+    /// a code from Settings (see BrowserPanel.cs). Off by default; needs Wi-Fi on.</summary>
+    public bool BrowserPanel { get; set; }
+    /// <summary>Extra names a browser may open the panel at, such as this computer's Tailscale name
+    /// (pc.tailnet.ts.net); the detected addresses and this computer's own name are always accepted.</summary>
+    public List<string> BrowserHosts { get; set; } = [];
 }
 
 public sealed class UpdateConfig
@@ -1217,7 +1230,7 @@ public sealed class RuleConfig : RuleCondition
     public string? LoadProblem { get; set; }
 
     public static readonly string[] Triggers = ["session-waiting", "session-busy", "media-playing", "process-running", "app-in-front", "mic-in-use", "camera-in-use", "obs-live", "calendar-event", "calendar-soon",
-        "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "idle", "time", "push", "quota-above", "review-requested", "ci-failed", "battery-low", "ping-high", "website-down", "trello-due", "mail-unread", "always"];
+        "cpu-above", "cpu-temp-above", "phone-battery-temp-above", "phone-battery-below", "phone-battery-above", "idle", "time", "push", "quota-above", "review-requested", "ci-failed", "battery-low", "ping-high", "website-down", "trello-due", "mail-unread", "always"];
     public static readonly string[] Actions = ["goto", "notify", "push", "shortcut", "night"];
 }
 
@@ -1689,6 +1702,69 @@ public sealed partial class ConfigStore(string path)
     /// </summary>
     public string? Save(string json, long? expectedVersion = null) => Save(json, expectedVersion, out _);
 
+    /// <summary>
+    /// Changes the plugin approvals (and nothing else) under the settings lock: <paramref name="change"/> gets a copy of
+    /// the current ones and returns the new ones, or null to write nothing. Returns an error message or null.
+    /// </summary>
+    public string? UpdatePlugins(Func<Dictionary<string, PluginApproval>, Dictionary<string, PluginApproval>?> change)
+    {
+        lock (_lock)
+        {
+            RefreshLocked();
+            var before = _seen.Ticks;
+            // a newer file that could not be read is never overwritten with the settings read before it: the user's
+            // hand edit would be lost (a missing file has nothing to lose)
+            if (_stamp != _seen && File.Exists(path)) { _pluginScope.Value?.Fail(); return "The settings file could not be read; the plugin change was not saved."; }
+            var copy = _config.Plugins.ToDictionary(x => x.Key, x => x.Value.Clone(), StringComparer.Ordinal);
+            if (change(copy) is not { } next) { _pluginScope.Value?.Note(before, before); return null; }
+            // only the approvals change: the rest is written back as it was read, without the settings page's checks,
+            // so a setting those checks would refuse (a hand-edited shortcut) cannot block switching a plugin off
+            var cfg = JsonSerializer.Deserialize<AgentConfig>(JsonSerializer.Serialize(_config, WriteOpts), ReadOpts)!;
+            cfg.Plugins = next;
+            try { var after = WriteLocked(cfg); _pluginScope.Value?.Note(before, after); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _pluginScope.Value?.Fail(); return "The settings could not be written: " + ex.Message; }
+            return null;
+        }
+    }
+
+    private readonly AsyncLocal<PluginVersionScope?> _pluginScope = new();
+
+    /// <summary>
+    /// Records, for the plugin changes made on this thread until it is disposed, the settings version each
+    /// <see cref="UpdatePlugins"/> saw under the settings lock before it wrote, and the one its write produced (a change
+    /// that wrote nothing records the same version twice). So the pair is exactly what the plugin change did, and a
+    /// Settings save that slipped in around it cannot be taken for part of it.
+    /// </summary>
+    public PluginVersionScope TrackPluginVersions()
+    {
+        var scope = new PluginVersionScope(this);
+        _pluginScope.Value = scope;
+        return scope;
+    }
+
+    public sealed class PluginVersionScope(ConfigStore owner) : IDisposable
+    {
+        private long? _first, _last;
+        private bool _broken;
+
+        internal void Note(long before, long after)
+        {
+            // a second update that did not start where the first one ended has another save between them
+            if (_first is null) _first = before;
+            else if (_last != before) _broken = true;
+            _last = after;
+        }
+
+        internal void Fail() => _broken = true;
+
+        /// <summary>The version the plugin change started from and the one it ended at, as text; null when nothing was
+        /// recorded, an update failed, or a save by someone else came between two of its updates.</summary>
+        public (string Before, string After)? Versions => _broken || _first is null || _last is null ? null
+            : (_first.Value.ToString(CultureInfo.InvariantCulture), _last.Value.ToString(CultureInfo.InvariantCulture));
+
+        public void Dispose() { if (ReferenceEquals(owner._pluginScope.Value, this)) owner._pluginScope.Value = null; }
+    }
+
     /// <summary>Same as <see cref="Save(string, long?)"/>, and reports the version it wrote while it still holds the lock.</summary>
     public string? Save(string json, long? expectedVersion, out long savedVersion)
     {
@@ -1729,20 +1805,31 @@ public sealed partial class ConfigStore(string path)
         {
             var before = File.GetLastWriteTimeUtc(path);
             if (expectedVersion is { } expected && before.Ticks != expected) return Conflict;
-            var directory = System.IO.Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            var tmp = path + ".tmp";
-            // owner-only on macOS/Linux: the file holds the Wi-Fi, webhook and Home Assistant keys
-            AppPaths.WriteAllTextPrivate(tmp, JsonSerializer.Serialize(cfg, WriteOpts));
-            if (File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
-            File.Move(tmp, path, overwrite: true);
-            Advance(before);
-            _config = cfg;
-            _stamp = _seen = File.GetLastWriteTimeUtc(path);
-            PublishSnapshotLocked();
-            savedVersion = _seen.Ticks;
+            // the plugin approvals come only from UpdatePlugins: any other save (the settings page, a script's PUT, a
+            // phone-side edit) keeps the stored ones, whatever its body says
+            RefreshLocked();
+            cfg.Plugins = _config.Plugins;
+            savedVersion = WriteLocked(cfg);
         }
         return null;
+    }
+
+    /// <summary>Writes <paramref name="cfg"/> as the settings file (under the lock) and returns its version.</summary>
+    private long WriteLocked(AgentConfig cfg)
+    {
+        var before = File.GetLastWriteTimeUtc(path);
+        var directory = System.IO.Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        var tmp = path + ".tmp";
+        // owner-only on macOS/Linux: the file holds the Wi-Fi, webhook and Home Assistant keys
+        AppPaths.WriteAllTextPrivate(tmp, JsonSerializer.Serialize(cfg, WriteOpts));
+        if (File.Exists(path)) AppPaths.CopyPrivate(path, path + ".bak");
+        File.Move(tmp, path, overwrite: true);
+        Advance(before);
+        _config = cfg;
+        _stamp = _seen = File.GetLastWriteTimeUtc(path);
+        PublishSnapshotLocked();
+        return _seen.Ticks;
     }
 
     /// <summary>Fills in defaults: builds pages from templates, migrates old pages, generates unique ids.</summary>
@@ -1756,6 +1843,7 @@ public sealed partial class ConfigStore(string path)
         c.Weather.Unit = WeatherUnitJsonConverter.Normalize(c.Weather.Unit);
         c.Weather.Model = WeatherModelJsonConverter.Normalize(c.Weather.Model);
         c.CodexBar ??= new();
+        c.Plugins ??= new(StringComparer.Ordinal);
         // The same ids as the checkboxes in settings.html (cb_claude, cb_codex, cb_antigravity, cb_grok, cb_ollama, cb_vibe,
         // cb_opencode, cb_zai, cb_minimax, cb_commandcode, cb_cline). OpenCode's quota comes from CodexBar (codexbar usage --provider opencode) (#1295).
         c.CodexBar.Providers = (c.CodexBar.Providers ?? []).Where(p => p is "claude" or "codex" or "antigravity" or "grok" or "ollama" or "vibe" or "opencode" or "zai" or "minimax" or "commandcode" or "cline").Distinct().ToArray();
@@ -1824,6 +1912,7 @@ public sealed partial class ConfigStore(string path)
         c.Display.StandbyGraceSec = Math.Clamp(c.Display.StandbyGraceSec, 3, 600);
         c.Lan ??= new();
         c.WifiAdb ??= new();
+        c.WindowsSession ??= new();
         c.Updates ??= new();
         c.Ping ??= new();
         c.Ping.Host = c.Ping.Host?.Trim() ?? "";
@@ -1870,6 +1959,7 @@ public sealed partial class ConfigStore(string path)
         if (string.IsNullOrWhiteSpace(c.Updates.Repo)) c.Updates.Repo = "ersinkoc/phonebox";
         c.Lan.Port = Math.Clamp(c.Lan.Port, 1024, 65535);
         c.Lan.ExtraHosts = Lan.NormalizeExtraHosts(c.Lan.ExtraHosts);
+        c.Lan.BrowserHosts = PhoneBox.Agent.BrowserPanel.NormalizeHosts(c.Lan.BrowserHosts);
         if (string.IsNullOrWhiteSpace(c.Lan.Token)) c.Lan.Token = NewToken();
         if (string.IsNullOrWhiteSpace(c.Lan.WebhookToken)) c.Lan.WebhookToken = NewToken();
         c.Night.Brightness = Math.Clamp(c.Night.Brightness, 0.01, 1);

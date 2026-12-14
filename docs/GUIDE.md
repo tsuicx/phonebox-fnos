@@ -58,7 +58,7 @@ output port. Missing integrations display their setup state. See the [setup and 
 
 ## Pages & templates
 
-Every page is a 12 × 6 grid. Start a page from one of the 33 templates (or from scratch) and change anything.
+Every page is a 12 × 6 grid. Start a page from one of the 34 templates (or from scratch) and change anything.
 
 | | |
 |---|---|
@@ -374,7 +374,8 @@ Redirect or discard the command's output if you do not want account details reco
 **Native Antigravity quotas** use a running app/hub's advertised HTTP port and CSRF token, the HTTPS port of newer IDE
 servers (2.32 picks it at start-up, so the agent tries the loopback ports that server process listens on and accepts
 its self-signed certificate only for loopback addresses), or a signed-in `agy` CLI (1.1.11 or later). The CLI fallback
-runs `agy -p /usage --output-format json`, without a model prompt, and also finds `agy` when its folder is not on
+runs `agy usage --json` (agy 1.5.22 or later) or `agy -p /usage --output-format json` (older versions), without a
+model prompt, and also finds `agy` when its folder is not on
 PATH: in `%USERPROFILE%\.gemini\bin`, where the current Windows installer and its self-update put it, in
 `%LOCALAPPDATA%\agy\bin` from older Windows installers, and in `~/.gemini/bin` on macOS and Linux. To sign in, run
 `agy` in a terminal, by its full path when its folder is not on PATH (for example `%USERPROFILE%\.gemini\bin\agy.exe`
@@ -578,7 +579,12 @@ section.
 
 - **Pages**: add pages from templates, reorder, show/hide, export and import them as files, choose how long each page
   may stay before the panel goes home; arrange widgets on a phone-sized canvas (drag to move, drag
-  the corner to resize) and set their options. The widget palette is grouped by category and searchable.
+  the corner to resize) and set their options. The widget list is grouped by category and searched by words in any
+  order ("weather forecast"; every word must match the name, description, type or category, in the panel language or in
+  English, accents ignored), with category chips and the widgets the page already has under **On this page**; the ones
+  you added last come first under **Recently used** (kept in this browser). Click a widget to add it in the first free
+  spot, or drag it onto the canvas to place it on the cell you drop it on (it moves in at an edge, shrinks toward its
+  minimum size when it has to, and is refused on a taken cell). `/` jumps to the search; the arrow keys move over the list.
   Drop a widget onto another of the same size to swap their positions.
   **Landscape** and **Upright** switch the canvas between the two ways the phone can be held. Upright, a page is
   packed automatically from its landscape layout, as the panel does it; move or resize a widget there and the page
@@ -621,7 +627,8 @@ section.
   panel when the phone is plugged in, which you can turn off for a phone you also
   use for app testing; no root needed); on macOS, optionally follow the computer lock (sleep the phone on lock,
   wake it and open PhoneBox on unlock, with an ADB connection; phones secured by a PIN or password must be unlocked
-  manually). Lock sync needs the agent to run in the macOS GUI session; [battery care](#rules);
+  manually). Lock sync needs the agent to run in the macOS GUI session; on Windows, optionally follow the computer's
+  [lock, sleep and resume](#follow-the-computers-lock-sleep-and-resume-windows); [battery care](#rules);
   [AI agent permission prompts](#ai-agent-permission-prompts);
   phones (several at once, each with its own pages and home page); Wi-Fi & Tailscale; updates.
 - **The panel on a monitor:** `http://127.0.0.1:8765/panel/?device=monitor` (any name of letters and digits, up to 32 of them) opens the
@@ -640,6 +647,56 @@ the phone picks up changes within a few seconds.
 Use UTF-8 when editing this file externally. Saved page and shortcut icons use JSON Unicode escapes to survive
 ANSI-based editors; the settings editor displays the actual symbols. On startup, known double-encoded forms of
 the four affected default icons are repaired, with the original file kept in `config.json.bak`.
+
+## Browser panel (any phone, tablet or computer)
+
+The panel also runs in a browser, without the app: an iPhone or iPad, an old tablet, a spare monitor's computer. The
+agent serves it on its Wi-Fi & Tailscale port, so that port must be on (see [Setup](SETUP.md#wi-fi--tailscale)).
+
+**Turn it on.** In **Settings › General › Wi-Fi & Tailscale**, turn on **Browser panel** and click **Save** (with
+Wi-Fi just turned on, also **Restart to apply** at the top). It is off by default; while it is off, the panel's
+address and every browser request on the Wi-Fi port answer *not found*.
+
+**Pair a browser.** Click **Add a browser**. The dialog shows the address to open on the other device,
+`https://<this computer's address>:8766/panel/` (with a QR code), and a one-time code such as `ABCD-EFGH`. Open the
+address, type the code and a name for the device, and tap **Pair**. A code works once, for 5 minutes; ten wrong codes
+end it, and **Add a browser** makes a new one. Each paired browser gets a key of its own (in a cookie), separate from
+the phone's key and the webhook key. Paired browsers are listed under the switch with when they were paired and last
+seen; **Revoke** ends one at once, an open panel included. **New key (unpair phones)** does not unpair browsers.
+
+**The certificate warning.** On your network the agent uses its own certificate (the one the app pins), which a
+browser doesn't know: it warns once, as *Not secure* / *This connection is not private*. Check that the fingerprint
+starts with the check code the dialog shows, then continue (Chrome: **Advanced › Proceed**; Safari: **Show Details ›
+visit this website**). Some browsers ask again after a while, and iOS may not keep a page added to the Home Screen
+from such a site; the Tailscale route below has none of this.
+
+**Tailscale (recommended).** With Tailscale on this computer and HTTPS certificates turned on for your tailnet, let
+Tailscale serve the panel with a real certificate, pointed only at the agent's Wi-Fi listener:
+
+```
+tailscale serve --bg --https=443 https+insecure://127.0.0.1:8766
+```
+
+(`https+insecure` because the agent's own certificate is not one Tailscale knows; the link stays on this computer.)
+Then add this computer's tailnet name, such as `pc.tailnet.ts.net`, under **Extra names for the browser panel**, save,
+and open `https://pc.tailnet.ts.net/panel/` on a device in your tailnet. Tailscale passes the name on in the request's
+`Host`, which the agent checks against its own addresses, its own name and that list; any other name is refused (that
+keeps a foreign site that points its name at your computer from using a paired browser's cookie). A browser pairs once
+per address: one paired at the IP address pairs again at the tailnet name. `tailscale serve reset` stops it.
+
+**Add to Home Screen.** On an iPhone or iPad, open the panel in Safari, tap **Share › Add to Home Screen**; on
+Android, Chrome's menu › **Add to Home screen** (or **Install app**). It then opens full screen, without the address
+bar. While the panel is on screen, a browser that supports it keeps the screen on (Screen Wake Lock); set the device's
+auto-lock as well if it should never sleep.
+
+**What works in a browser.** Everything that comes from the computer: stats, sessions, quotas, media and volume,
+shortcuts, Control Deck, approvals (prompts reach a panel only while the phone app is connected, as before), widgets'
+data and pictures. What needs the phone itself works only in the app: the phone's battery, music and play queue,
+apps, flashlight, vibration, the phone's own media volume, wake-on-LAN from the phone and the phone's settings. A few
+computer features stay with the app too, because a browser key never reaches them: the terminal (Console), the
+trackpad, dictation, Home Assistant voice, listening to the computer's sound, the clipboard history and the phone
+bridge. A Web page widget whose address is the panel's own address is not shown in a browser panel (it would share
+the browser's session).
 
 ## Power standby
 
@@ -667,6 +724,27 @@ the selected phone.
 
 The phone app holds no `WAKE_LOCK` permission, so the phone relights through the agent's wake key or when USB power
 returns. A phone paired over Wi-Fi only (no USB) can stay dark until you touch it.
+
+### Follow the computer's lock, sleep and resume (Windows)
+
+**Settings › Device › Kiosk › Follow the computer lock, sleep and resume** is the Windows counterpart of the macOS lock
+option. It is off by default and works over adb (USB or Wi-Fi ADB) on the phone chosen in **Phone connection › Phone
+to use** only; with no phone chosen it does nothing.
+
+- **Lock** puts the phone to sleep; **unlock** wakes it and brings the panel forward. A swipe-only lock screen is
+  stepped over; a PIN, pattern or password lock screen is never passed, and still asks you.
+- **Sleep:** when the computer suspends, PhoneBox sends one best-effort sleep key to the phone. When it resumes, the phone
+  is woken again, after the unlock if Windows locks the session on resume. A USB phone that is still reconnecting then
+  is tried again for about a minute.
+- Only a phone PhoneBox put to sleep itself is woken. A phone that connects while the session is locked goes to sleep
+  instead of lighting up.
+- **Shutdown, restart and sign-out** stay with [Power standby](#power-standby) (*Sleep when the agent stops
+  answering*): once Windows starts ending the session no process may start (adb would fail with 0xc0000142, #179), so
+  no key is sent then; the panel lets go of the screen when the agent stops answering.
+- With **Power standby** on, a locked session also makes the panel of that phone let go of its screen hold (after the
+  standby grace) until you unlock, which needs no key event; the phone's own screen timeout then turns it off. Power
+  standby is only available to the phone chosen in **Phone to use** over USB or Wi-Fi ADB, so a panel that connects
+  only over the agent's Wi-Fi port is not covered.
 
 ## Wake-on-LAN
 
@@ -1095,6 +1173,7 @@ To show whether a GitHub Copilot CLI session is working or waiting for you (also
 | the CPU stays above a percentage for 15 s | |
 | the CPU temperature stays at or above a limit (85 °C by default) for 15 s, read from the hardware sensors; no reading, no trigger | |
 | the phone's battery temperature is at or above a limit (40 °C by default), from the battery report the Android app sends every 30 s; a report older than 3 minutes no longer counts. The iOS app sends no battery report, so this never fires for an iOS panel | |
+| the phone's battery level is at or below a limit (20 % by default) while the phone is not charging (it ends as soon as charging starts, so to act while the phone charges use Battery care), or at or above a limit (80 % by default), charging or not: from the same battery report, so a report older than 3 minutes no longer counts and an iOS panel never triggers them | |
 | you have been away from the keyboard for N minutes | |
 | it is between two times (`22:00-07:00`) | |
 | a pushed value is on, or above / at least / below / at most / equal to a value (a webhook from Home Assistant, a doorbell…) | run a shortcut |
@@ -1108,6 +1187,12 @@ Every rule can also be limited to **some days** and **some hours**, act only whe
 **hold** for N seconds after its condition ends (it stays active, so a page or a pushed value stays too; without a hold a
 rule ends 4 s after its condition), **rest** for a while before acting again, and has a **priority** and its own
 **countdown** for page switches.
+
+**A sentence under each rule.** Under every rule, **Settings › Rules** writes in plain words what it does, from its own
+settings and in the language of the page, and keeps it up to date while you edit: *When the CPU load is 90% or higher
+for 30 s, show the notification “CPU busy”. It stays active for 20 s after the condition ends. Only on Mon, Tue.* It
+reads out groups, **not**, the wait, the hold, the days and hours, the rest time and the undo of a **while active** rule,
+and the CPU's own 15 s wait. It is only a description: nothing in it is saved or sent anywhere.
 
 **More than one condition.** **+ Condition** next to a rule's condition turns it into a group: **all of these are
 true** (and) or **any of these is true** (or). **+ Group** puts a group inside a group, up to three levels, and a rule
@@ -1197,6 +1282,11 @@ disconnected and come back, or the receiver has been plugged in again.
   `Origin` (CSRF) are rejected; only the settings page itself is accepted from browsers.
 - The optional Wi-Fi port (8766) only serves the panel API, only over TLS pinned to the paired certificate, and only
   with the paired key. Settings, shortcut tests and pairing stay local. **New key** in the settings unpairs all phones.
+- The **browser panel** (off by default) serves the panel's own files on that port, and the panel API only to a
+  browser paired with a one-time code, through an HttpOnly, Secure, SameSite=Strict cookie of its own, from the
+  panel's own origin (Origin and Sec-Fetch-Site are checked; `Origin: null` is refused) and at one of this computer's
+  addresses or names (no DNS rebinding). A browser reaches less than the phone: no terminal, trackpad, dictation,
+  clipboard, webhook, pairing or app-update paths. See [Browser panel](#browser-panel-any-phone-tablet-or-computer).
 - The phone only ever sends a shortcut **id** (and, for a key that takes one, a number the agent checks and writes
   out itself); commands are defined on the PC. Command widgets work the same way:
   the phone asks for a widget's output and never sees the command.
