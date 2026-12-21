@@ -1,10 +1,12 @@
 import { h, haptic, t, tp } from '../main.js';
-import { W } from '../registry.js';
+import { W, widgetDef, isPluginType, typeClass } from '../registry.js';
 
-// Only a Custom HTML card with its own page code can ask for attention: one that shows a web address (the same test as
-// widgets/pc.js) has no way to, so "only when it asks" would hide it for good. An imported page may carry that mix.
-const canAsk = (type, options) => String(type).trim() === 'html'
-  && !(typeof options?.url === 'string' && /^https?:\/\/[^\s]+$/i.test(options.url.trim()));
+// Only a Custom HTML card with its own page code, or a plugin's card, can ask for attention: one that shows a web address
+// (the same test as widgets/pc.js) has no way to, so "only when it asks" would hide it for good. An imported page may carry
+// that mix.
+const canAsk = (type, options) => (String(type).trim() === 'html'
+  && !(typeof options?.url === 'string' && /^https?:\/\/[^\s]+$/i.test(options.url.trim())))
+  || isPluginType(String(type).trim());
 
 /** The cards a Smart Stack shows: its list parsed, without nested stacks or commands, and without cards turned off. */
 export function parseWidgets(raw) {
@@ -92,12 +94,12 @@ W.stack = {
     let winner = -1; // the asking card the stack went to last; the user's own swipe stays until this changes
 
     subDefs.forEach((item, i) => {
-      const def = W[item.type];
+      const def = widgetDef(item.type);
       const itemEl = h('div', `stack-item${i === currentIndex ? ' active' : ''}`);
       itemEl.setAttribute('aria-hidden', String(i !== currentIndex));
       itemEl.inert = i !== currentIndex;
       const child = { item, inst: {}, needs: [], always: false, el: itemEl, asking: false };
-      const subBox = h('div', `w w-${item.type}${def?.bare ? ' bare' : ' card'}`);
+      const subBox = h('div', `w w-${typeClass(item.type)}${def?.bare ? ' bare' : ' card'}`);
       PhoneBoxAppearance.widget(subBox, ctx.appearance, ctx.w.appearance);
       itemEl.appendChild(subBox);
       wrap.appendChild(itemEl);
@@ -315,7 +317,7 @@ W.stack = {
     let startX = 0, startY = 0, startT = 0, swiping = false;
     wrap.addEventListener('touchstart', (e) => {
       // a list that scrolls keeps its vertical swipes (News feeds); one that fits still lets the stack cycle
-      const scroller = e.target.closest('.fd-list');
+      const scroller = e.target.closest('.fd-list, .q-list');
       swiping = e.touches.length === 1 && !e.target.closest('button, input, textarea, select, a, [contenteditable], .s-list')
         && !(scroller && scroller.scrollHeight > scroller.clientHeight + 1);
       if (!swiping) return;

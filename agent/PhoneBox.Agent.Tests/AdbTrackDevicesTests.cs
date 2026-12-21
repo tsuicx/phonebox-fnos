@@ -225,6 +225,57 @@ public sealed class AdbTrackDevicesTests : IDisposable
         await StopAsync(adb, stopping);
     }
 
+    // #1658: Windows kills the adb server first when it ends the session; the tracker's loss must not make the agent start a new one
+    [Fact]
+    public async Task AdbDevicesWaitsAfterTheTrackerIsLostAndIsSkippedWhenTheSessionEndsMeanwhile()
+    {
+        var listener = Listen();
+        var endpoint = Endpoint(listener);
+        listener.Stop();
+        var fake = FakeAdb(["FAKE1"]);
+        var lostAt = 0L;
+        var shuttingDown = AdbReverse.ShuttingDown;
+        // Windows reports the shutdown 150 ms after the tracker was lost, inside the 400 ms grace
+        AdbReverse.ShuttingDown = () => Interlocked.Read(ref lostAt) != 0 && Environment.TickCount64 - Interlocked.Read(ref lostAt) >= 150;
+        using var adb = Agent(fake, endpoint, trackerLossGrace: TimeSpan.FromMilliseconds(400), connectTrackServer: (_, _) =>
+        {
+            Interlocked.CompareExchange(ref lostAt, Math.Max(1, Environment.TickCount64), 0);
+            return Task.FromException<Stream>(new SocketException((int)SocketError.ConnectionRefused));
+        });
+        using var stopping = new CancellationTokenSource();
+        try
+        {
+            await adb.StartAsync(stopping.Token);
+            await Task.Delay(1200);
+            Assert.DoesNotContain("devices", Calls());
+        }
+        finally
+        {
+            AdbReverse.ShuttingDown = shuttingDown;
+            await StopAsync(adb, stopping);
+        }
+    }
+
+    [Fact]
+    public async Task AdbDevicesRunsAfterTheGraceWhenTheSessionGoesOn()
+    {
+        var listener = Listen();
+        var endpoint = Endpoint(listener);
+        listener.Stop();
+        var fake = FakeAdb(["FAKE1"]);
+        var lostAt = 0L;
+        using var adb = Agent(fake, endpoint, trackerLossGrace: TimeSpan.FromMilliseconds(400), connectTrackServer: (_, _) =>
+        {
+            Interlocked.CompareExchange(ref lostAt, Math.Max(1, Environment.TickCount64), 0);
+            return Task.FromException<Stream>(new SocketException((int)SocketError.ConnectionRefused));
+        });
+        using var stopping = new CancellationTokenSource();
+        await adb.StartAsync(stopping.Token);
+        await WaitUntilAsync(() => Calls().Contains("devices"));
+        Assert.True(Environment.TickCount64 - Interlocked.Read(ref lostAt) >= 350, "adb devices ran before the grace was over");
+        await StopAsync(adb, stopping);
+    }
+
     [Fact]
     public async Task RememberedWifiPhonesDoNotListTheTransportsEveryRound()
     {
@@ -580,7 +631,8 @@ public sealed class AdbTrackDevicesTests : IDisposable
         }));
         var hang = Path.Combine(_dir, "hang-restore-FAKE1");
         File.WriteAllText(hang, "");
-        using var adb = Agent(fake, Endpoint(listener), deviceSerial: "UNPLUGGED");
+        var log = new ListLogger<AdbReverse>();
+        using var adb = Agent(fake, Endpoint(listener), deviceSerial: "UNPLUGGED", log: log);
         using var stopping = new CancellationTokenSource();
         await adb.StartAsync(stopping.Token);
         using var first = await AcceptTrackerAsync(listener);
@@ -594,15 +646,8 @@ public sealed class AdbTrackDevicesTests : IDisposable
         File.Delete(hang);
         using var second = await AcceptTrackerAsync(listener);
         await SendHandshakeAsync(second, "FAKE1\tdevice\nFAKE2\tdevice\n");
-        await WaitUntilAsync(() =>
-        {
-            try
-            {
-                return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(originals)) is { } saved
-                    && !saved.ContainsKey("FAKE1");
-            }
-            catch (Exception ex) when (ex is IOException or JsonException) { return false; }
-        }, TimeSpan.FromSeconds(20));
+        // Polling the file can block the agent's exclusive write on Windows. The restore log follows the save attempt.
+        await WaitUntilAsync(() => log.Lines.Contains("FAKE1: stay_on_while_plugged_in restored"), TimeSpan.FromSeconds(20));
         Assert.True(Calls().Count(call =>
             call == "-s FAKE1 shell settings put global stay_on_while_plugged_in 3") >= 2);
         Assert.Empty(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(originals))!);
@@ -748,7 +793,8 @@ public sealed class AdbTrackDevicesTests : IDisposable
         TimeSpan? healthInterval = null,
         AdbWatchdog? watchdog = null,
         TimeSpan? ruleCheckInterval = null,
-        AdbAutoConnect? auto = null)
+        AdbAutoConnect? auto = null,
+        TimeSpan? trackerLossGrace = null)
     {
         var path = Path.Combine(_dir, "config.json");
         File.WriteAllText(path, JsonSerializer.Serialize(new
@@ -762,6 +808,7 @@ public sealed class AdbTrackDevicesTests : IDisposable
         return new AdbReverse(store, log ?? NullLogger<AdbReverse>.Instance, lifetime: lifetime, auto: auto)
         {
             PollInterval = TimeSpan.FromMilliseconds(50),
+            TrackerLossGrace = trackerLossGrace ?? TimeSpan.FromMilliseconds(10),
             RuleCheckInterval = ruleCheckInterval ?? TimeSpan.FromMinutes(1),
             TrackHandshakeTimeout = handshakeTimeout ?? TimeSpan.FromSeconds(2),
             TrackHealthInterval = healthInterval ?? TimeSpan.FromMinutes(1),

@@ -93,8 +93,8 @@ window.PhoneBoxLocaleData = Object.assign(pbNightMerge(window.PhoneBoxLocaleData
   },
   "fr": {
     "strings": {
-      "s.pet.hook": "Widget Animal",
-      "s.pet.hookHint": "Permet au widget Animal de réagir à ce que fait Claude Code (lecture, modification, exécution des tests…). Claude Code exécute alors une courte commande supplémentaire pour chaque outil utilisé ; l'agent la lit uniquement sur cet ordinateur pour choisir cet état et n'en garde rien. Désactivé tant que vous ne l'installez pas."
+      "s.pet.hook": "Widget Mascotte",
+      "s.pet.hookHint": "Permet au widget Mascotte de réagir à ce que fait Claude Code (lecture, modification, exécution des tests…). Claude Code exécute alors une courte commande supplémentaire pour chaque outil utilisé ; l'agent la lit uniquement sur cet ordinateur pour choisir cet état et n'en garde rien. Désactivé tant que vous ne l'installez pas."
     },
     "catalog": {
       "Character: a folder of PNG frames in the pets folder next to config.json (empty = the slime)": "Personnage : un dossier d'images PNG dans le dossier pets à côté de config.json (vide = le slime)",

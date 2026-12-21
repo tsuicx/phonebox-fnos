@@ -1,5 +1,5 @@
 {
-    "version": "0.11.3",
+    "version": "0.11.8",
     "description": "PhoneBox agent: turns an old Android phone into a desk panel for this PC (widgets, AI coding sessions, music, webhooks).",
     "homepage": "https://github.com/ersinkoc/phonebox",
     "license": "MIT",
@@ -13,8 +13,8 @@
     },
     "architecture": {
         "64bit": {
-            "url": "https://github.com/ersinkoc/phonebox/releases/download/v0.11.3/PhoneBoxAgent-0.11.3-win-x64.zip",
-            "hash": "cbff6f57c2880573d6b00c5d40f40ece05e6c90ec1db5c107bdf9eb1fb853f44"
+            "url": "https://github.com/ersinkoc/phonebox/releases/download/v0.11.8/PhoneBoxAgent-0.11.8-win-x64.zip",
+            "hash": "509c2e88fcaef0f83ca4845b3301a9184ebb920f04f27d43b0270fe7af7e208e"
         }
     },
     "bin": [
